@@ -809,13 +809,23 @@ window.FocusStatsExtra = (() => {
     g.font = '400 18px Roboto, system-ui, sans-serif';
     g.fillText('focus-os · offline study analytics', W / 2, H - 68);
 
-    // Export PNG download
-    canvas.toBlob((blob) => {
+    // Export PNG (native Share sheet on Android WebView when available, else anchor download)
+    canvas.toBlob(async (blob) => {
       if (!blob) return;
+      const filename = `focus-os-${dateKey}.png`;
+      try {
+        const file = new File([blob], filename, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+          await navigator.share({ files: [file], title: `Focus OS · ${dateKey}` });
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `focus-os-${dateKey}.png`;
+      a.download = filename;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
     }, 'image/png');

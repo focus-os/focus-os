@@ -3533,3 +3533,65 @@ body.zen-mode #view-timer .timer-bottom-right {
   color: #FFFFFF;
 }
 
+/* ========== PHASE 1 NATIVE: ANDROID 15/16 EDGE-TO-EDGE SAFE AREAS ========== */
+/* Evaluates to 0px on standard web/desktop; protects top nav, modals & bottom bars on API 36 */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+.topbar {
+  height: calc(50px + var(--safe-top));
+  padding-top: var(--safe-top);
+  padding-left: calc(20px + var(--safe-left));
+  padding-right: calc(20px + var(--safe-right));
+}
+
+.icon-btn {
+  top: calc(var(--safe-top) + 8px);
+  right: calc(16px + var(--safe-right));
+}
+
+.view {
+  min-height: calc(100dvh - 50px - var(--safe-top));
+  padding-bottom: calc(96px + var(--safe-bottom));
+}
+
+#view-timer {
+  padding-bottom: calc(28px + var(--safe-bottom));
+}
+
+#view-timer .timer-bottom-bar {
+  padding-bottom: calc(10px + var(--safe-bottom));
+}
+
+.fab-square {
+  bottom: calc(28px + var(--safe-bottom));
+  right: calc(24px + var(--safe-right));
+}
+
+.session-toast {
+  bottom: calc(24px + var(--safe-bottom));
+}
+
+.focus-overlay {
+  padding-top: calc(36px + var(--safe-top));
+  padding-bottom: calc(36px + var(--safe-bottom));
+}
+
+.modal-backdrop {
+  padding-top: calc(20px + var(--safe-top));
+  padding-bottom: calc(20px + var(--safe-bottom));
+  padding-left: calc(16px + var(--safe-left));
+  padding-right: calc(16px + var(--safe-right));
+}
+
+@media (max-width: 480px) {
+  .topbar {
+    padding-left: calc(18px + var(--safe-left));
+    padding-right: calc(56px + var(--safe-right));
+  }
+}
+

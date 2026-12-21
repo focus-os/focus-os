@@ -67,9 +67,67 @@
 
   const $ = (id) => document.getElementById(id);
 
+  function isNativeApp() {
+    return Boolean(
+      window.Capacitor
+      && typeof window.Capacitor.isNativePlatform === 'function'
+      && window.Capacitor.isNativePlatform()
+    );
+  }
+
+  function initNativeShell() {
+    if (!isNativeApp()) return;
+    const plugins = (window.Capacitor && window.Capacitor.Plugins) || {};
+
+    const verEl = $('set-app-version');
+    const verSub = $('set-app-version-sub');
+    if (verEl) verEl.textContent = 'Native APK (v1.0)';
+    if (verSub) verSub.textContent = 'Bundled offline native app shell';
+
+    if (plugins.StatusBar) {
+      try {
+        if (plugins.StatusBar.setStyle) plugins.StatusBar.setStyle({ style: 'DARK' }).catch(() => {});
+        if (plugins.StatusBar.setBackgroundColor) plugins.StatusBar.setBackgroundColor({ color: '#000000' }).catch(() => {});
+        if (plugins.StatusBar.setOverlaysWebView) plugins.StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
+      } catch (_) {}
+    }
+
+    if (plugins.App && typeof plugins.App.addListener === 'function') {
+      plugins.App.addListener('backButton', () => {
+        const openModals = document.querySelectorAll('.modal-backdrop:not(.hidden)');
+        if (openModals.length > 0) {
+          const top = openModals[openModals.length - 1];
+          if (top.id === 'modal-audio') closeAudioModal();
+          else top.classList.add('hidden');
+          return;
+        }
+        if (state.focusEventId) {
+          closeEventFocus();
+          return;
+        }
+        if (state.zenMode) {
+          state.zenMode = false;
+          document.body.classList.remove('zen-mode');
+          return;
+        }
+        if (state.view === 'settings') {
+          switchView(state.prevView);
+          return;
+        }
+        if (state.view !== 'timer') {
+          switchView('timer');
+          return;
+        }
+        if (typeof plugins.App.minimizeApp === 'function') {
+          plugins.App.minimizeApp();
+        }
+      });
+    }
+  }
+
   // ---------- INIT ----------
   async function init() {
-    if ('serviceWorker' in navigator) {
+    if ('serviceWorker' in navigator && !isNativeApp()) {
       let refreshing = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (refreshing) return;
@@ -83,6 +141,7 @@
     if (navigator.storage && navigator.storage.persist) {
       navigator.storage.persist().catch(() => {});
     }
+    initNativeShell();
 
     await FocusDB.open();
     await reloadAll();
@@ -414,9 +473,16 @@
     }, { passive: true });
   }
 
-  // ---------- WAKE LOCK ----------
+  // ---------- WAKE LOCK (WEB + NATIVE CAPACITOR KeepAwake) ----------
   async function setWakeLock(enable) {
     state.wakeRequested = enable;
+    const keepPlugin = (isNativeApp() && window.Capacitor.Plugins && window.Capacitor.Plugins.KeepAwake) || null;
+    if (keepPlugin) {
+      try {
+        if (enable && keepPlugin.keepAwake) await keepPlugin.keepAwake();
+        else if (!enable && keepPlugin.allowSleep) await keepPlugin.allowSleep();
+      } catch (_) {}
+    }
     if (enable) {
       if ('wakeLock' in navigator) {
         try {
@@ -2157,13 +2223,30 @@
     state.settings.lastBackupAt = Date.now();
     await FocusDB.saveSettings(state.settings);
     const data = await FocusDB.exportAll();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `focus-os-backup-${FocusDB.getStudyDateKey(Date.now(), state.settings.dayResetHour)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const jsonStr = JSON.stringify(data, null, 2);
+    const filename = `focus-os-backup-${FocusDB.getStudyDateKey(Date.now(), state.settings.dayResetHour)}.json`;
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+
+    let shared = false;
+    try {
+      const file = new File([blob], filename, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+        await navigator.share({ files: [file], title: 'Focus OS Backup' });
+        shared = true;
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') shared = true;
+    }
+
+    if (!shared) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
     updateBackupReminderBanner();
     if (state.view === 'settings') renderSettings();
   }

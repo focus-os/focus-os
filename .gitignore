@@ -1,0 +1,21 @@
+# Node / Capacitor build artifacts
+node_modules/
+www/
+
+# Android Gradle / build outputs (android/ project itself stays committed)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/captures/
+android/.cxx/
+android/.idea/
+*.iml
+
+# Keystores / signing secrets (never commit!)
+*.jks
+*.keystore
+
+# Misc OS / IDE
+.DS_Store
+Thumbs.db
