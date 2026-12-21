@@ -1,18 +1,18 @@
-const CACHE_NAME = 'focus-os-v11';
+const CACHE_NAME = 'focus-os-v12';
 const AUDIO_CACHE_NAME = 'focus-os-audio-v1';
 
-// Core app shell only — MP3 tracks stay out of initial precache and live in AUDIO_CACHE_NAME
+// Core app shell only — .opus audio tracks stay out of initial precache and live in AUDIO_CACHE_NAME
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=11',
-  './icons.js?v=11',
-  './db.js?v=11',
-  './audio.js?v=11',
-  './stats-day.js?v=11',
-  './stats-macro.js?v=11',
-  './stats-extra.js?v=11',
-  './app.js?v=11',
+  './styles.css?v=12',
+  './icons.js?v=12',
+  './db.js?v=12',
+  './audio.js?v=12',
+  './stats-day.js?v=12',
+  './stats-macro.js?v=12',
+  './stats-extra.js?v=12',
+  './app.js?v=12',
   './studycon-knight.webp?v=8',
   './studycon-general.webp?v=8',
   './studycon-hamster-white.webp?v=8',
@@ -49,12 +49,13 @@ self.addEventListener('activate', (e) => {
 
 function buildRangeResponse(fullBuf, rangeHeader, contentType) {
   const total = fullBuf.byteLength;
+  const type = contentType || 'audio/ogg; codecs=opus';
   const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader || '');
   if (!match) {
     return new Response(fullBuf, {
       status: 200,
       headers: {
-        'Content-Type': contentType || 'audio/mpeg',
+        'Content-Type': type,
         'Content-Length': String(total),
         'Accept-Ranges': 'bytes'
       }
@@ -72,7 +73,7 @@ function buildRangeResponse(fullBuf, rangeHeader, contentType) {
   return new Response(slice, {
     status: 206,
     headers: {
-      'Content-Type': contentType || 'audio/mpeg',
+      'Content-Type': type,
       'Content-Length': String(slice.byteLength),
       'Content-Range': `bytes ${start}-${end}/${total}`,
       'Accept-Ranges': 'bytes'
@@ -86,7 +87,7 @@ self.addEventListener('fetch', (e) => {
   if (reqUrl.origin !== self.location.origin) return;
 
   // Smart offline audio cache: Cache-First from dedicated focus-os-audio-v1 store
-  if (reqUrl.pathname.includes('/assets/audio/') && reqUrl.pathname.endsWith('.mp3')) {
+  if (reqUrl.pathname.includes('/assets/audio/') && reqUrl.pathname.endsWith('.opus')) {
     e.respondWith(
       caches.open(AUDIO_CACHE_NAME).then(async (cache) => {
         const cleanUrl = `${reqUrl.origin}${reqUrl.pathname}`;
