@@ -1,4 +1,4 @@
-// Focus OS v12 — Dedicated Music Tab, Embedded Timer Mini-Player, Ogg Opus Engine & Smart Offline Cache
+// Focus OS v14 — Lazy Opus Catalog, Midnight Lo-Fi Library, On-Device Local Files & Stream Presets
 (() => {
   const SWATCH_COLORS = [
     '#E84A7F', '#4CAF70', '#5C8DF6', '#F2994A',
@@ -41,8 +41,12 @@
     pixelShiftTimer: null,
     dDayEventId: null,      // Currently displayed event on Timer (tap to cycle)
     expandedChecklists: {}, // eventId -> bool
-    audioGenre: 'chillhop',
+    audioGenre: 'builtin',  // 'favorites' | 'builtin' | 'nature' | 'local' | 'stream'
+    builtinFilter: 'all',   // 'all' | 'midnight' | 'chillhop' | 'classical' | 'world' | 'ambient'
     musicQuery: '',
+    localTracksMeta: [],
+    localAudioStatus: '',
+    localAudioError: false,
     activeStream: null,     // { label, url, embedUrl }
     streamError: '',
     saveMixOpen: false,
@@ -126,18 +130,23 @@
   }
 
   async function reloadAll() {
-    const [settings, subjects, events, sessions, breaks] = await Promise.all([
+    const [settings, subjects, events, sessions, breaks, localMeta] = await Promise.all([
       FocusDB.getSettings(),
       FocusDB.getAll('subjects'),
       FocusDB.getAll('events'),
       FocusDB.getAll('sessions'),
-      FocusDB.getAll('breaks')
+      FocusDB.getAll('breaks'),
+      FocusDB.getLocalTrackMeta ? FocusDB.getLocalTrackMeta().catch(() => []) : Promise.resolve([])
     ]);
     state.settings = settings;
     state.subjects = subjects;
     state.events = events;
     state.sessions = sessions;
     state.breaks = breaks;
+    state.localTracksMeta = Array.isArray(localMeta) ? localMeta : [];
+    if (window.FocusAudio && FocusAudio.setLocalTrackMeta) {
+      FocusAudio.setLocalTrackMeta(state.localTracksMeta);
+    }
 
     if (!Array.isArray(state.settings.favoriteSounds)) {
       state.settings.favoriteSounds = [];
@@ -249,7 +258,10 @@
     if (viewName === 'events') renderEvents();
     if (viewName === 'timer') renderTimerStatic();
     if (viewName === 'stats') renderStats();
-    if (viewName === 'music') renderMusicView();
+    if (viewName === 'music') {
+      ensureMusicCatalog();
+      renderMusicView();
+    }
     if (viewName === 'settings') renderSettings();
   }
 
@@ -1000,7 +1012,95 @@
     $('modal-trim').classList.remove('hidden');
   }
 
-  // ---------- SOUNDSCAPES POPUP MODAL + DEDICATED MUSIC VIEW (v13 SHARED ROOT) ----------
+  // ---------- SOUNDSCAPES POPUP MODAL + DEDICATED MUSIC VIEW (v14 SHARED ROOT) ----------
+  function ensureMusicCatalog() {
+    if (!window.FocusAudio || !FocusAudio.ensureCatalogLoaded) return;
+    if (!FocusAudio.isCatalogLoaded() && !FocusAudio.isCatalogLoading()) {
+      FocusAudio.ensureCatalogLoaded().then(() => {
+        if (state.view === 'music' || isAudioModalOpen()) renderMusicView();
+      });
+    }
+  }
+
+  async function refreshLocalTracksMeta() {
+    if (!FocusDB.getLocalTrackMeta) return;
+    try {
+      const meta = await FocusDB.getLocalTrackMeta();
+      state.localTracksMeta = Array.isArray(meta) ? meta : [];
+      if (window.FocusAudio && FocusAudio.setLocalTrackMeta) {
+        FocusAudio.setLocalTrackMeta(state.localTracksMeta);
+      }
+    } catch (_) {}
+  }
+
+  function probeAudioDuration(file) {
+    return new Promise((resolve) => {
+      let url = '';
+      let done = false;
+      const a = document.createElement('audio');
+      a.preload = 'metadata';
+      const finish = (sec) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        a.onloadedmetadata = null;
+        a.onerror = null;
+        a.removeAttribute('src');
+        if (url) {
+          try { URL.revokeObjectURL(url); } catch (_) {}
+        }
+        resolve(Number.isFinite(sec) && sec > 0 ? Math.round(sec * 100) / 100 : 0);
+      };
+      const timer = setTimeout(() => finish(0), 2500);
+      try {
+        url = URL.createObjectURL(file);
+        a.onloadedmetadata = () => finish(a.duration);
+        a.onerror = () => finish(0);
+        a.src = url;
+      } catch (_) {
+        finish(0);
+      }
+    });
+  }
+
+  async function importLocalAudioFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f && f.size > 0);
+    if (files.length === 0 || !FocusDB.putLocalTrack) return;
+    state.localAudioError = false;
+    state.localAudioStatus = `Importing ${files.length} file${files.length > 1 ? 's' : ''}...`;
+    renderMusicView();
+
+    let added = 0;
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      try {
+        const durationSec = await probeAudioDuration(f);
+        const cleanTitle = (f.name || 'Untitled Audio').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || 'Untitled Audio';
+        const rec = {
+          id: `local_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+          title: cleanTitle.slice(0, 80),
+          mimeType: f.type || 'audio/mpeg',
+          size: f.size,
+          durationSec,
+          addedAt: Date.now() + i,
+          blob: f
+        };
+        await FocusDB.putLocalTrack(rec);
+        added++;
+      } catch (_) {}
+    }
+
+    await refreshLocalTracksMeta();
+    if (added > 0) {
+      state.localAudioError = false;
+      state.localAudioStatus = `Imported ${added} track${added > 1 ? 's' : ''} offline.`;
+    } else {
+      state.localAudioError = true;
+      state.localAudioStatus = 'Could not import audio file(s).';
+    }
+    renderMusicView();
+  }
+
   function isAudioModalOpen() {
     const modal = $('modal-audio');
     return Boolean(modal && !modal.classList.contains('hidden'));
@@ -1012,7 +1112,13 @@
     const root = $('music-layout-root');
     if (!modal || !body || !root) return;
     if (root.parentElement !== body) body.appendChild(root);
-    if (window.FocusAudio && FocusAudio.refreshCacheStatus) FocusAudio.refreshCacheStatus();
+    ensureMusicCatalog();
+    refreshLocalTracksMeta().then(() => {
+      if (isAudioModalOpen()) renderMusicView();
+    });
+    if (window.FocusAudio && FocusAudio.refreshCacheStatus && FocusAudio.isCatalogLoaded()) {
+      FocusAudio.refreshCacheStatus();
+    }
     renderMusicView();
     modal.classList.remove('hidden');
   }
@@ -1027,13 +1133,22 @@
     }
   }
 
-  function skipMusicTrack(delta) {
+  async function skipMusicTrack(delta) {
     if (!window.FocusAudio) return;
+    if (FocusAudio.ensureCatalogLoaded && !FocusAudio.isCatalogLoaded()) {
+      await FocusAudio.ensureCatalogLoaded();
+    }
+    const allMusic = FocusAudio.getAllTracks().filter((t) => t.layer === 'music');
     const favs = state.settings.favoriteSounds || [];
-    const favMusic = FocusAudio.TRACKS.filter((t) => t.layer === 'music' && favs.includes(t.id));
-    const pool = state.audioGenre === 'favorites' && favMusic.length > 0
-      ? favMusic
-      : FocusAudio.TRACKS.filter((t) => t.layer === 'music');
+    const favMusic = allMusic.filter((t) => favs.includes(t.id));
+    const localOnly = allMusic.filter((t) => t.local);
+    let pool = allMusic;
+    if (state.audioGenre === 'favorites' && favMusic.length > 0) pool = favMusic;
+    else if (state.audioGenre === 'local' && localOnly.length > 0) pool = localOnly;
+    else if (state.audioGenre === 'builtin' && state.builtinFilter !== 'all') {
+      const filtered = allMusic.filter((t) => t.builtin && t.genre === state.builtinFilter);
+      if (filtered.length > 0) pool = filtered;
+    }
     if (pool.length === 0) return;
     const st = FocusAudio.getState();
     const idx = pool.findIndex((t) => t.id === st.musicId);
@@ -1083,15 +1198,25 @@
 
     const frameWrap = $('audio-stream-frame-wrap');
     const iframe = $('audio-stream-iframe');
+    const extBtn = $('audio-stream-open-ext');
     if (state.activeStream && state.activeStream.embedUrl) {
       frameWrap.classList.remove('hidden');
       $('audio-stream-active-label').textContent = state.activeStream.label || 'Stream active';
+      if (extBtn) {
+        if (state.activeStream.url) {
+          extBtn.href = state.activeStream.url;
+          extBtn.classList.remove('hidden');
+        } else {
+          extBtn.classList.add('hidden');
+        }
+      }
       if (iframe.dataset.src !== state.activeStream.embedUrl) {
         iframe.src = state.activeStream.embedUrl;
         iframe.dataset.src = state.activeStream.embedUrl;
       }
     } else {
       frameWrap.classList.add('hidden');
+      if (extBtn) extBtn.classList.add('hidden');
       if (iframe.dataset.src) {
         iframe.src = 'about:blank';
         iframe.removeAttribute('src');
@@ -1102,13 +1227,16 @@
     $('audio-stream-presets').innerHTML = FocusAudio.STREAM_PRESETS.map((p) => {
       const isActive = state.activeStream && state.activeStream.embedUrl === p.embedUrl;
       return `
-        <button class="audio-stream-preset-btn ${isActive ? 'active' : ''}" data-stream-preset="${p.id}">
-          <span class="audio-play-dot"></span>
-          <div class="audio-track-text">
-            <div class="audio-track-name">${escapeHtml(p.name)}</div>
-            <div class="audio-track-sub">${escapeHtml(p.sub)}</div>
-          </div>
-        </button>
+        <div class="audio-stream-preset-row">
+          <button class="audio-stream-preset-btn ${isActive ? 'active' : ''}" data-stream-preset="${p.id}">
+            <span class="audio-play-dot"></span>
+            <div class="audio-track-text">
+              <div class="audio-track-name">${escapeHtml(p.name)}</div>
+              <div class="audio-track-sub">${escapeHtml(p.sub)}</div>
+            </div>
+          </button>
+          <a class="audio-stream-ext-link" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">Open ↗</a>
+        </div>
       `;
     }).join('');
   }
@@ -1123,6 +1251,47 @@
     $(`audio-${slot}-pct`).textContent = `${pct}%`;
   }
 
+  function renderMusicTrackRow(t, st, favs, showBadge) {
+    const isRowPlaying = (t.id === st.musicId || t.id === st.amb1Id || t.id === st.amb2Id) && !st.paused;
+    const isRendering = (t.id === st.musicId && st.musicRendering)
+      || (t.id === st.amb1Id && st.amb1Rendering)
+      || (t.id === st.amb2Id && st.amb2Rendering);
+    const isFav = favs.includes(t.id);
+    const badgeLabel = t.local ? 'Local' : (t.layer === 'music' ? 'Music' : 'Nature');
+    const badge = showBadge ? `<span class="audio-layer-badge">${badgeLabel}</span>` : '';
+
+    let offlineBtn = '';
+    if (t.layer === 'music' && t.src && !t.local) {
+      const cached = FocusAudio.isCached(t.id);
+      const caching = FocusAudio.isCaching(t.id);
+      const cls = caching ? 'caching' : (cached ? 'cached' : '');
+      const label = caching ? '...' : (cached ? 'Saved' : 'Offline');
+      offlineBtn = `<button class="audio-offline-btn ${cls}" data-offline-track="${t.id}" title="${cached ? 'Saved offline — tap to remove' : 'Save for offline playback'}">${label}</button>`;
+    }
+
+    const delBtn = t.local
+      ? `<button class="tiny-icon-btn" data-delete-local="${escapeHtml(t.id)}" aria-label="Remove local track">×</button>`
+      : '';
+
+    const loadMsg = t.local ? 'Loading local file...' : (t.layer === 'music' ? 'Loading studio loop...' : 'Preparing nature loop...');
+    return `
+      <div class="audio-track-row ${isRowPlaying ? 'playing' : ''} ${isRendering ? 'rendering' : ''}">
+        <button class="audio-track-main" data-play-track="${escapeHtml(t.id)}">
+          <span class="audio-play-dot"></span>
+          <div class="audio-track-text">
+            <div class="audio-track-name">${escapeHtml(t.name)}${badge}</div>
+            <div class="audio-track-sub">${isRendering ? loadMsg : escapeHtml(t.sub)}</div>
+          </div>
+        </button>
+        <div class="audio-track-actions">
+          ${offlineBtn}
+          <button class="audio-star-btn ${isFav ? 'starred' : ''}" data-star-track="${escapeHtml(t.id)}" aria-label="Favorite">${isFav ? '★' : '☆'}</button>
+          ${delBtn}
+        </div>
+      </div>
+    `;
+  }
+
   function renderMusicView() {
     if (!window.FocusAudio) return;
     const st = FocusAudio.getState();
@@ -1132,6 +1301,10 @@
     const ambTrks = [a1Trk, a2Trk].filter(Boolean);
     const favs = state.settings.favoriteSounds || [];
     const savedMixes = state.settings.savedMixes || [];
+    const allTracks = FocusAudio.getAllTracks();
+    const builtinTracks = FocusAudio.getBuiltinTracks();
+    const natureTracks = FocusAudio.TRACKS.filter((t) => t.genre === 'nature');
+    const localTracks = FocusAudio.localTracks || [];
 
     // Now Playing Header
     if (st.error) {
@@ -1150,7 +1323,7 @@
 
     const primaryTrk = mTrk || a1Trk || a2Trk;
     if (primaryTrk) {
-      const genreName = FocusAudio.getGenre(primaryTrk.genre)?.name || 'Study Audio';
+      const genreName = primaryTrk.local ? 'Local' : (FocusAudio.getGenre(primaryTrk.genre)?.name || 'Study Audio');
       const ambSuffix = (mTrk && ambTrks.length > 0)
         ? ` · +${ambTrks.map((t) => t.name).join(' + ')}`
         : (!mTrk && ambTrks.length > 1 ? ` · +${ambTrks[1].name}` : '');
@@ -1164,7 +1337,7 @@
     } else {
       $('music-np-genre').textContent = 'Study Audio';
       $('music-np-title').textContent = 'Nothing playing';
-      $('music-np-sub').textContent = 'Select a track or ambient layer to start';
+      $('music-np-sub').textContent = 'Select a track, local file, or ambient layer';
     }
 
     const playBtn = $('music-btn-playpause');
@@ -1198,20 +1371,31 @@
     }
     $('music-search-clear').classList.toggle('hidden', !query);
 
-    // Genre tabs bar with track counts
+    // Top-level library tabs: ★ Favorites | Built-in | Nature & Noise | Local | Stream
     const favTotal = favs.length + savedMixes.length;
-    $('audio-genres').innerHTML = FocusAudio.GENRES.map((g) => {
-      let count = 0;
-      if (g.id === 'favorites') count = favTotal;
-      else if (g.id === 'stream') count = FocusAudio.STREAM_PRESETS.length;
-      else count = FocusAudio.TRACKS.filter((t) => t.genre === g.id).length;
-      return `<button class="audio-genre-tab ${!query && state.audioGenre === g.id ? 'active' : ''}" data-agenre="${g.id}">${escapeHtml(g.name)} (${count})</button>`;
-    }).join('');
+    const topTabs = [
+      { id: 'favorites', label: `★ Favorites (${favTotal})` },
+      { id: 'builtin',   label: `Built-in (${builtinTracks.length})` },
+      { id: 'nature',    label: `Nature & Noise (${natureTracks.length})` },
+      { id: 'local',     label: `Local (${localTracks.length})` },
+      { id: 'stream',    label: `Stream (${FocusAudio.STREAM_PRESETS.length})` }
+    ];
+    $('audio-genres').innerHTML = topTabs.map((tab) =>
+      `<button class="audio-genre-tab ${!query && state.audioGenre === tab.id ? 'active' : ''}" data-agenre="${tab.id}">${escapeHtml(tab.label)}</button>`
+    ).join('');
 
+    const isBuiltinTab = !query && state.audioGenre === 'builtin';
+    const isLocalTab = !query && state.audioGenre === 'local';
     const isStreamTab = !query && state.audioGenre === 'stream';
+
+    const subfiltersEl = $('music-builtin-subfilters');
     const listEl = $('audio-track-list');
+    const localEl = $('audio-local-panel');
     const streamEl = $('audio-stream-panel');
-    listEl.classList.toggle('hidden', isStreamTab);
+
+    subfiltersEl.classList.toggle('hidden', !isBuiltinTab);
+    listEl.classList.toggle('hidden', isLocalTab || isStreamTab);
+    localEl.classList.toggle('hidden', !isLocalTab);
     streamEl.classList.toggle('hidden', !isStreamTab);
 
     if (isStreamTab) {
@@ -1219,58 +1403,69 @@
       return;
     }
 
-    const renderTrackRow = (t, showBadge) => {
-      const isRowPlaying = (t.id === st.musicId || t.id === st.amb1Id || t.id === st.amb2Id) && !st.paused;
-      const isRendering = (t.id === st.musicId && st.musicRendering)
-        || (t.id === st.amb1Id && st.amb1Rendering)
-        || (t.id === st.amb2Id && st.amb2Rendering);
-      const isFav = favs.includes(t.id);
-      const badge = showBadge
-        ? `<span class="audio-layer-badge">${t.layer === 'music' ? 'Music' : 'Nature'}</span>`
-        : '';
+    if (isLocalTab) {
+      const statusEl = $('local-audio-status');
+      statusEl.textContent = state.localAudioStatus || '';
+      statusEl.classList.toggle('hidden', !state.localAudioStatus);
+      statusEl.classList.toggle('error', Boolean(state.localAudioError));
 
-      let offlineBtn = '';
-      if (t.layer === 'music' && t.src) {
-        const cached = FocusAudio.isCached(t.id);
-        const caching = FocusAudio.isCaching(t.id);
-        const cls = caching ? 'caching' : (cached ? 'cached' : '');
-        const label = caching ? '...' : (cached ? 'Saved' : 'Offline');
-        offlineBtn = `<button class="audio-offline-btn ${cls}" data-offline-track="${t.id}" title="${cached ? 'Saved offline — tap to remove' : 'Save for offline playback'}">${label}</button>`;
+      const localListEl = $('local-track-list');
+      if (localTracks.length === 0) {
+        localListEl.innerHTML = `<div class="empty-state" style="padding:28px 8px">No on-device audio yet.<br/>Tap <strong>+ Import Audio</strong> to play MP3, M4A, Opus, or WAV offline.</div>`;
+      } else {
+        localListEl.innerHTML = localTracks.map((t) => renderMusicTrackRow(t, st, favs, false)).join('');
       }
+      return;
+    }
 
-      return `
-        <div class="audio-track-row ${isRowPlaying ? 'playing' : ''} ${isRendering ? 'rendering' : ''}">
-          <button class="audio-track-main" data-play-track="${t.id}">
-            <span class="audio-play-dot"></span>
-            <div class="audio-track-text">
-              <div class="audio-track-name">${escapeHtml(t.name)}${badge}</div>
-              <div class="audio-track-sub">${isRendering ? (t.layer === 'music' ? 'Loading studio loop...' : 'Preparing nature loop...') : escapeHtml(t.sub)}</div>
-            </div>
-          </button>
-          <div class="audio-track-actions">
-            ${offlineBtn}
-            <button class="audio-star-btn ${isFav ? 'starred' : ''}" data-star-track="${t.id}" aria-label="Favorite">${isFav ? '★' : '☆'}</button>
-          </div>
-        </div>
-      `;
-    };
-
-    // Global search across full library (100-track ready)
+    // Global search across built-in, nature, and local tracks
     if (query) {
-      const matches = FocusAudio.TRACKS.filter((t) => {
+      const matches = allTracks.filter((t) => {
         const gName = FocusAudio.getGenre(t.genre)?.name || '';
-        return `${t.name} ${t.sub} ${gName}`.toLowerCase().includes(query);
+        const tags = Array.isArray(t.tags) ? t.tags.join(' ') : '';
+        return `${t.name} ${t.sub} ${gName} ${tags}`.toLowerCase().includes(query);
       });
       if (matches.length === 0) {
         listEl.innerHTML = `<div class="empty-state" style="padding:32px 8px">No tracks match "${escapeHtml(state.musicQuery)}".</div>`;
         return;
       }
-      listEl.innerHTML = matches.map((t) => renderTrackRow(t, true)).join('');
+      listEl.innerHTML = matches.map((t) => renderMusicTrackRow(t, st, favs, true)).join('');
+      return;
+    }
+
+    if (isBuiltinTab) {
+      const builtinGenres = FocusAudio.GENRES.filter((g) => g.builtin);
+      const subBtns = [
+        { id: 'all', name: 'All', count: builtinTracks.length },
+        ...builtinGenres.map((g) => ({
+          id: g.id,
+          name: g.name,
+          count: builtinTracks.filter((t) => t.genre === g.id).length
+        })).filter((g) => g.count > 0 || !FocusAudio.isCatalogLoaded())
+      ];
+      subfiltersEl.innerHTML = subBtns.map((sb) =>
+        `<button class="music-subfilter-btn ${state.builtinFilter === sb.id ? 'active' : ''}" data-builtin-filter="${sb.id}">${escapeHtml(sb.name)} (${sb.count})</button>`
+      ).join('');
+
+      if (!FocusAudio.isCatalogLoaded()) {
+        const catErr = FocusAudio.getCatalogError ? FocusAudio.getCatalogError() : '';
+        if (catErr) {
+          listEl.innerHTML = `<div class="empty-state" style="padding:32px 8px">${escapeHtml(catErr)}<br/><button class="hairline-btn" style="margin-top:12px" data-retry-catalog="1">Retry</button></div>`;
+        } else {
+          listEl.innerHTML = `<div class="empty-state" style="padding:32px 8px">Loading built-in track catalog...</div>`;
+        }
+        return;
+      }
+
+      const shown = state.builtinFilter === 'all'
+        ? builtinTracks
+        : builtinTracks.filter((t) => t.genre === state.builtinFilter);
+      listEl.innerHTML = shown.map((t) => renderMusicTrackRow(t, st, favs, state.builtinFilter === 'all')).join('');
       return;
     }
 
     if (state.audioGenre === 'favorites') {
-      const favTracks = FocusAudio.TRACKS.filter((t) => favs.includes(t.id));
+      const favTracks = allTracks.filter((t) => favs.includes(t.id));
       if (savedMixes.length === 0 && favTracks.length === 0) {
         listEl.innerHTML = `<div class="empty-state" style="padding:32px 8px">Star any track (☆) or layer 2+ sounds and tap Save Mix.</div>`;
         return;
@@ -1305,14 +1500,13 @@
         if (savedMixes.length > 0) {
           html += `<div class="audio-fav-section-label">STARRED TRACKS (${favTracks.length})</div>`;
         }
-        html += favTracks.map((t) => renderTrackRow(t, true)).join('');
+        html += favTracks.map((t) => renderMusicTrackRow(t, st, favs, true)).join('');
       }
       listEl.innerHTML = html;
       return;
     }
 
-    const tracks = FocusAudio.TRACKS.filter((t) => t.genre === state.audioGenre);
-    listEl.innerHTML = tracks.map((t) => renderTrackRow(t, false)).join('');
+    listEl.innerHTML = natureTracks.map((t) => renderMusicTrackRow(t, st, favs, false)).join('');
   }
 
   // ---------- BREAK LOG MODAL ----------
@@ -1734,14 +1928,18 @@
     // Dedicated Music tab Now Playing controls
     $('music-btn-prev').addEventListener('click', () => skipMusicTrack(-1));
     $('music-btn-next').addEventListener('click', () => skipMusicTrack(1));
-    $('music-btn-playpause').addEventListener('click', () => {
+    $('music-btn-playpause').addEventListener('click', async () => {
       if (!window.FocusAudio) return;
       const st = FocusAudio.getState();
       if (!st.anyActive) {
-        // Start first favorite music track or Rainy Rhodes
+        if (FocusAudio.ensureCatalogLoaded && !FocusAudio.isCatalogLoaded()) {
+          await FocusAudio.ensureCatalogLoaded();
+        }
+        const allMusic = FocusAudio.getAllTracks().filter((t) => t.layer === 'music');
         const favs = state.settings.favoriteSounds || [];
-        const firstFavMusic = FocusAudio.TRACKS.find((t) => t.layer === 'music' && favs.includes(t.id));
-        const starter = firstFavMusic || FocusAudio.TRACKS.find((t) => t.layer === 'music');
+        const firstFavMusic = allMusic.find((t) => favs.includes(t.id));
+        const firstLocal = state.audioGenre === 'local' ? allMusic.find((t) => t.local) : null;
+        const starter = firstLocal || firstFavMusic || allMusic[0];
         if (starter) FocusAudio.toggleTrack(starter.id);
         return;
       }
@@ -1781,19 +1979,74 @@
       $('music-search').focus();
     });
 
-    // Genre tabs & track list actions
+    // Top-level library tabs & Built-in genre sub-filters
     $('audio-genres').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-agenre]');
       if (!btn) return;
       state.musicQuery = '';
       state.audioGenre = btn.dataset.agenre;
+      if (state.audioGenre === 'builtin') ensureMusicCatalog();
+      if (state.audioGenre === 'local') {
+        state.localAudioStatus = '';
+        state.localAudioError = false;
+        refreshLocalTracksMeta().then(() => renderMusicView());
+      }
       renderMusicView();
     });
 
-    $('audio-track-list').addEventListener('click', async (e) => {
+    $('music-builtin-subfilters').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-builtin-filter]');
+      if (!btn) return;
+      state.builtinFilter = btn.dataset.builtinFilter;
+      renderMusicView();
+    });
+
+    // Private on-device Local audio import
+    $('local-audio-import-btn').addEventListener('click', () => {
+      const input = $('local-audio-input');
+      if (input) input.click();
+    });
+    $('local-audio-input').addEventListener('change', async (e) => {
+      const input = e.target;
+      if (input.files && input.files.length > 0) {
+        await importLocalAudioFiles(input.files);
+      }
+      input.value = '';
+    });
+
+    const handleTrackListClick = async (e) => {
+      const retryBtn = e.target.closest('[data-retry-catalog]');
+      if (retryBtn && window.FocusAudio) {
+        await FocusAudio.ensureCatalogLoaded();
+        renderMusicView();
+        return;
+      }
+
       const offlineBtn = e.target.closest('[data-offline-track]');
       if (offlineBtn && window.FocusAudio) {
         await FocusAudio.toggleOfflineCache(offlineBtn.dataset.offlineTrack);
+        return;
+      }
+
+      const delLocalBtn = e.target.closest('[data-delete-local]');
+      if (delLocalBtn) {
+        const lid = delLocalBtn.dataset.deleteLocal;
+        if (window.FocusAudio) {
+          const st = FocusAudio.getState();
+          if (st.musicId === lid) FocusAudio.stopLayer('music');
+        }
+        if (FocusDB.delLocalTrack) await FocusDB.delLocalTrack(lid);
+        const favs = state.settings.favoriteSounds || [];
+        const fIdx = favs.indexOf(lid);
+        if (fIdx >= 0) {
+          favs.splice(fIdx, 1);
+          state.settings.favoriteSounds = favs;
+          await FocusDB.saveSettings(state.settings);
+        }
+        await refreshLocalTracksMeta();
+        state.localAudioError = false;
+        state.localAudioStatus = 'Removed from device.';
+        renderMusicView();
         return;
       }
 
@@ -1806,10 +2059,10 @@
           favs.splice(idx, 1);
         } else {
           favs.push(tid);
-          // Auto-cache starred music tracks into focus-os-audio-v1 for offline study
+          // Auto-cache starred built-in music tracks into focus-os-audio-v1 for offline study
           if (window.FocusAudio) {
             const trk = FocusAudio.getTrack(tid);
-            if (trk && trk.layer === 'music' && trk.src) {
+            if (trk && trk.layer === 'music' && trk.src && !trk.local) {
               FocusAudio.cacheTrack(tid, false);
             }
           }
@@ -1841,7 +2094,9 @@
       if (playBtn && window.FocusAudio) {
         FocusAudio.toggleTrack(playBtn.dataset.playTrack);
       }
-    });
+    };
+    $('audio-track-list').addEventListener('click', handleTrackListClick);
+    $('local-track-list').addEventListener('click', handleTrackListClick);
 
     // 3-Layer volume sliders & clear buttons
     const bindMixSlider = (slot, settingKey) => {

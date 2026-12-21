@@ -1,7 +1,7 @@
-// Focus OS v11 — IndexedDB Offline Storage Engine
+// Focus OS v14 — IndexedDB Offline Storage Engine
 window.FocusDB = (() => {
   const DB_NAME = 'FocusOS_DB';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   let db = null;
 
   const DEFAULT_SETTINGS = {
@@ -58,6 +58,10 @@ window.FocusDB = (() => {
         if (!d.objectStoreNames.contains('meta')) {
           d.createObjectStore('meta', { keyPath: 'key' });
         }
+        if (!d.objectStoreNames.contains('localTracks')) {
+          const lt = d.createObjectStore('localTracks', { keyPath: 'id' });
+          lt.createIndex('addedAt', 'addedAt');
+        }
       };
       req.onsuccess = async () => {
         db = req.result;
@@ -76,6 +80,14 @@ window.FocusDB = (() => {
     return new Promise((resolve, reject) => {
       const req = tx(storeName).getAll();
       req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function getOne(storeName, key) {
+    return new Promise((resolve, reject) => {
+      const req = tx(storeName).get(key);
+      req.onsuccess = () => resolve(req.result || null);
       req.onerror = () => reject(req.error);
     });
   }
@@ -102,6 +114,45 @@ window.FocusDB = (() => {
       req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);
     });
+  }
+
+  // Stream metadata only via cursor so audio Blobs stay out of JS heap until played
+  function getLocalTrackMeta() {
+    return new Promise((resolve, reject) => {
+      const store = tx('localTracks', 'readonly');
+      const idx = store.indexNames.contains('addedAt') ? store.index('addedAt') : store;
+      const req = idx.openCursor(null, 'prev');
+      const list = [];
+      req.onsuccess = (e) => {
+        const cursor = e.target.result;
+        if (!cursor) return resolve(list);
+        const v = cursor.value;
+        if (v && v.id) {
+          list.push({
+            id: v.id,
+            title: v.title || 'Untitled Audio',
+            mimeType: v.mimeType || 'audio/*',
+            size: Number(v.size) || 0,
+            durationSec: Number(v.durationSec) || 0,
+            addedAt: Number(v.addedAt) || 0
+          });
+        }
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function getLocalTrack(id) {
+    return getOne('localTracks', id);
+  }
+
+  function putLocalTrack(record) {
+    return put('localTracks', record);
+  }
+
+  function delLocalTrack(id) {
+    return del('localTracks', id);
   }
 
   async function getSettings() {
@@ -137,6 +188,7 @@ window.FocusDB = (() => {
     return `${y}-${m}-${d}`;
   }
 
+  // Default study-log backup strictly excludes localTracks binary blobs
   async function exportAll() {
     const [events, subjects, sessions, breaks, settings] = await Promise.all([
       getAll('events'),
@@ -169,6 +221,10 @@ window.FocusDB = (() => {
     getAll,
     put,
     del,
+    getLocalTrackMeta,
+    getLocalTrack,
+    putLocalTrack,
+    delLocalTrack,
     getSettings,
     saveSettings,
     getStudyDateKey,

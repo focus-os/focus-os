@@ -9,7 +9,7 @@
   <title>Focus OS</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=13" />
+  <link rel="stylesheet" href="./styles.css?v=14" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -206,7 +206,23 @@
 
         <div class="audio-genres music-genres" id="audio-genres" role="tablist"></div>
 
+        <div class="music-builtin-subfilters hidden" id="music-builtin-subfilters" role="tablist"></div>
+
         <div class="audio-track-list music-track-list" id="audio-track-list"></div>
+
+        <!-- PRIVATE ON-DEVICE LOCAL FILES PANEL -->
+        <div class="audio-local-panel hidden" id="audio-local-panel">
+          <div class="audio-local-head">
+            <div class="audio-local-meta">
+              <div class="audio-mixer-title">ON-DEVICE LIBRARY</div>
+              <div class="muted-xs" id="local-audio-hint">Stored privately offline · Excluded from JSON backups</div>
+            </div>
+            <button class="hairline-btn" id="local-audio-import-btn">+ Import Audio</button>
+            <input type="file" id="local-audio-input" accept="audio/*" multiple class="hidden" />
+          </div>
+          <div class="audio-local-status muted-xs hidden" id="local-audio-status"></div>
+          <div class="audio-track-list music-track-list" id="local-track-list"></div>
+        </div>
 
         <!-- OPT-IN STREAM TAB PANEL -->
         <div class="audio-stream-panel music-stream-panel hidden" id="audio-stream-panel">
@@ -219,7 +235,10 @@
           <div class="audio-stream-frame-wrap hidden" id="audio-stream-frame-wrap">
             <div class="audio-stream-active-bar">
               <span class="audio-mix-label" id="audio-stream-active-label">Stream active</span>
-              <button class="text-action muted" id="audio-stream-stop">Stop</button>
+              <div class="audio-stream-active-actions">
+                <a class="hairline-btn hidden" id="audio-stream-open-ext" href="#" target="_blank" rel="noopener noreferrer">Open in Browser</a>
+                <button class="text-action muted" id="audio-stream-stop">Stop</button>
+              </div>
             </div>
             <div class="audio-stream-aspect">
               <iframe
@@ -232,7 +251,7 @@
             </div>
           </div>
 
-          <div class="audio-stream-presets-label">BUILT-IN STUDY STREAMS</div>
+          <div class="audio-stream-presets-label">OFFICIAL STUDY STREAMS</div>
           <div class="audio-stream-presets" id="audio-stream-presets"></div>
           <div class="muted-xs audio-stream-note">Local Rain &amp; Noise layers keep playing underneath.</div>
         </div>
@@ -358,7 +377,7 @@
 
       <div class="settings-row">
         <div class="settings-row-info">
-          <div class="settings-key">App cache (v13)</div>
+          <div class="settings-key">App cache (v14)</div>
           <div class="settings-sub">Reload latest files without touching your study data</div>
         </div>
         <button class="text-action" id="btn-force-refresh">Force Refresh</button>
@@ -593,12 +612,12 @@
     </div>
   </div>
 
-  <script src="./icons.js?v=13"></script>
-  <script src="./db.js?v=13"></script>
-  <script src="./audio.js?v=13"></script>
-  <script src="./stats-day.js?v=13"></script>
-  <script src="./stats-macro.js?v=13"></script>
-  <script src="./stats-extra.js?v=13"></script>
-  <script src="./app.js?v=13"></script>
+  <script src="./icons.js?v=14"></script>
+  <script src="./db.js?v=14"></script>
+  <script src="./audio.js?v=14"></script>
+  <script src="./stats-day.js?v=14"></script>
+  <script src="./stats-macro.js?v=14"></script>
+  <script src="./stats-extra.js?v=14"></script>
+  <script src="./app.js?v=14"></script>
 </body>
 </html>

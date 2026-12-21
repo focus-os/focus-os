@@ -3042,5 +3042,128 @@ body.zen-mode #view-timer .timer-bottom-right {
   }
 }
 
+/* ========== V14: BUILT-IN SUBFILTERS, LOCAL LIBRARY & STREAM OPEN LINK ========== */
+.music-builtin-subfilters {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line-subtle);
+}
 
+.music-builtin-subfilters::-webkit-scrollbar {
+  display: none;
+}
 
+@media (min-width: 780px) {
+  .music-builtin-subfilters {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    column-gap: 16px;
+  }
+}
+
+.music-subfilter-btn {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--fg-muted);
+  padding: 3px 0;
+  border-bottom: 1.5px solid transparent;
+  white-space: nowrap;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+
+.music-subfilter-btn:hover {
+  color: var(--fg-soft);
+}
+
+.music-subfilter-btn.active {
+  color: var(--fg);
+  font-weight: 500;
+  border-bottom-color: var(--fg);
+}
+
+.audio-local-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 180px;
+}
+
+.audio-local-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0 10px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.audio-local-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.audio-local-status {
+  color: var(--fg-soft);
+  padding: 2px 0;
+}
+
+.audio-local-status.error {
+  color: var(--danger);
+}
+
+.audio-stream-active-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.audio-stream-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.audio-stream-preset-row:last-child {
+  border-bottom: none;
+}
+
+.audio-stream-preset-row .audio-stream-preset-btn {
+  flex: 1;
+  min-width: 0;
+  border-bottom: none;
+}
+
+.audio-stream-ext-link {
+  font-size: 10.5px;
+  color: var(--fg-muted);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius);
+  padding: 3px 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
+.audio-stream-ext-link:hover {
+  color: var(--fg);
+  border-color: var(--line);
+}
+
+.audio-modal-body .audio-local-panel .music-track-list {
+  max-height: 30dvh;
+}
+
+@media (min-width: 840px) {
+  .audio-modal-body .audio-local-panel .music-track-list {
+    max-height: 46dvh;
+  }
+}

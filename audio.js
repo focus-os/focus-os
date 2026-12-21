@@ -1,44 +1,24 @@
-// Focus OS v12 — Hybrid Multi-Instrument Opus + Dual Ambient Procedural Audio Engine
-// 15 real multi-instrument Ogg Opus loops (4 genres) + 8 seamless Web Audio layers (Genre 5)
-// + 3-layer mixer (1 music + up to 2 ambient) + master volume + progress hairline + smart focus-os-audio-v1 Cache API + MediaSession + Stream presets.
+// Focus OS v14 — Lazy Opus Catalog + Local On-Device Library + Dual Ambient Procedural Audio Engine
+// Loads assets/audio/tracks.json lazily on Music tab open or playback start.
+// 8 seamless procedural Web Audio layers (Nature & Noise) + IndexedDB localTracks + 3-layer mixer + focus-os-audio-v1 cache + MediaSession + Stream presets.
 window.FocusAudio = (() => {
   const AUDIO_CACHE_NAME = 'focus-os-audio-v1';
+  const CATALOG_URL = './assets/audio/tracks.json';
 
   const GENRES = [
     { id: 'favorites', name: '★ Favorites',          layer: 'both' },
-    { id: 'chillhop',  name: 'Chillhop & Lo-Fi',     layer: 'music' },
-    { id: 'classical', name: 'Piano & Classical',    layer: 'music' },
-    { id: 'world',     name: 'Acoustic & World',     layer: 'music' },
-    { id: 'ambient',   name: 'Deep Ambient & Space', layer: 'music' },
+    { id: 'midnight',  name: 'Late-Night Lo-Fi',     layer: 'music',    builtin: true },
+    { id: 'chillhop',  name: 'Chillhop & Lo-Fi',     layer: 'music',    builtin: true },
+    { id: 'classical', name: 'Piano & Classical',    layer: 'music',    builtin: true },
+    { id: 'world',     name: 'Acoustic & World',     layer: 'music',    builtin: true },
+    { id: 'ambient',   name: 'Deep Ambient & Space', layer: 'music',    builtin: true },
     { id: 'nature',    name: 'Nature & Noise',       layer: 'ambience' },
+    { id: 'local',     name: 'Local',                layer: 'music' },
     { id: 'stream',    name: 'Stream',               layer: 'stream' }
   ];
 
-  const TRACKS = [
-    // GENRE 1 — CHILLHOP & LO-FI (OPUS)
-    { id: 'rainy_rhodes',       genre: 'chillhop',  layer: 'music', name: 'Rainy Rhodes',          sub: 'Fmaj7–Cmaj7 · 74 BPM · Electric piano & brushes', src: './assets/audio/rainy_rhodes.opus' },
-    { id: 'tokyo_midnight',     genre: 'chillhop',  layer: 'music', name: 'Tokyo Midnight',        sub: 'D minor · 80 BPM · Rhodes, jazz guitar & boom-bap', src: './assets/audio/tokyo_midnight.opus' },
-    { id: 'coffeehouse_jazz',   genre: 'chillhop',  layer: 'music', name: 'Coffeehouse Jazz',      sub: 'B♭ major · 86 BPM · Vibraphone, upright bass & ride', src: './assets/audio/coffeehouse_jazz.opus' },
-    { id: 'cassette_nostalgia', genre: 'chillhop',  layer: 'music', name: 'Cassette Nostalgia',    sub: 'G major · 70 BPM · Warm synth keys & vinyl warmth', src: './assets/audio/cassette_nostalgia.opus' },
-
-    // GENRE 2 — PIANO & CLASSICAL (OPUS)
-    { id: 'nocturne_cm',        genre: 'classical', layer: 'music', name: 'Nocturne in C Minor',   sub: 'C minor · 62 BPM · Solo grand piano arpeggios', src: './assets/audio/nocturne_cm.opus' },
-    { id: 'gymnopedie_drift',   genre: 'classical', layer: 'music', name: 'Gymnopédie Drift',      sub: 'D major · 68 BPM · Felt-style slow waltz chords', src: './assets/audio/gymnopedie_drift.opus' },
-    { id: 'cello_keys',         genre: 'classical', layer: 'music', name: 'Cello & Keys',          sub: 'A minor · 58 BPM · Solo sustained cello & piano', src: './assets/audio/cello_keys.opus' },
-    { id: 'glass_music_box',    genre: 'classical', layer: 'music', name: 'Glass Music Box',       sub: 'E major · 76 BPM · Minimalist celesta & harp', src: './assets/audio/glass_music_box.opus' },
-
-    // GENRE 3 — ACOUSTIC & WORLD (OPUS)
-    { id: 'kyoto_koto',         genre: 'world',     layer: 'music', name: 'Kyoto Koto',            sub: 'D pentatonic · 66 BPM · Koto & shakuhachi swells', src: './assets/audio/kyoto_koto.opus' },
-    { id: 'nylon_study',        genre: 'world',     layer: 'music', name: 'Nylon Study',           sub: 'G major · 78 BPM · Fingerstyle acoustic guitar', src: './assets/audio/nylon_study.opus' },
-    { id: 'nordic_harp',        genre: 'world',     layer: 'music', name: 'Nordic Harp',           sub: 'C Lydian · 60 BPM · Concert harp & soft strings', src: './assets/audio/nordic_harp.opus' },
-
-    // GENRE 4 — DEEP AMBIENT & SPACE (OPUS)
-    { id: 'orbital_drift',      genre: 'ambient',   layer: 'music', name: 'Orbital Drift',         sub: 'E♭ Lydian · 50 BPM · Slow analog pads & fifths', src: './assets/audio/orbital_drift.opus' },
-    { id: 'submerged_horizon',  genre: 'ambient',   layer: 'music', name: 'Submerged Horizon',     sub: 'F♯ minor · 54 BPM · Filtered choir & pad wash', src: './assets/audio/submerged_horizon.opus' },
-    { id: 'tibetan_resonance',  genre: 'ambient',   layer: 'music', name: 'Tibetan Resonance',     sub: 'Harmonic bowls · Slow beating bell overtones', src: './assets/audio/tibetan_resonance.opus' },
-    { id: 'gamma_40_pad',       genre: 'ambient',   layer: 'music', name: '40Hz Gamma Focus Pad',  sub: '40 Hz binaural + AM warm drone (headphones best)', src: './assets/audio/gamma_40_pad.opus' },
-
-    // GENRE 5 — NATURE & FOCUS NOISE (Procedural Web Audio -> seamless loop WAV)
+  // Lightweight procedural Web Audio layers (always available offline with zero downloads)
+  const NATURE_TRACKS = [
     { id: 'light_rain',      genre: 'nature', layer: 'ambience', name: 'Light Rain',        sub: 'Gentle steady drizzle outside' },
     { id: 'heavy_monsoon',   genre: 'nature', layer: 'ambience', name: 'Heavy Monsoon',     sub: 'Dense downpour & warm roof resonance' },
     { id: 'rain_window',     genre: 'nature', layer: 'ambience', name: 'Rain on Window',    sub: 'Muffled glass rainfall + soft drops' },
@@ -49,8 +29,23 @@ window.FocusAudio = (() => {
     { id: 'pink_noise',      genre: 'nature', layer: 'ambience', name: 'Soft Pink Noise',   sub: 'Balanced natural ambient mask' }
   ];
 
-  // 3 opt-in built-in YouTube study stream presets
+  // Populated lazily from assets/audio/tracks.json (plus permanent NATURE_TRACKS)
+  const TRACKS = [...NATURE_TRACKS];
+  const localTracks = [];
+  let catalogLoaded = false;
+  let catalogLoading = false;
+  let catalogPromise = null;
+  let catalogError = '';
+
+  // Opt-in built-in YouTube study stream presets
   const STREAM_PRESETS = [
+    {
+      id: 'preset_1am_study',
+      name: '1 A.M. Study Session (Official YouTube)',
+      sub: 'Late-night lofi study mix · YouTube',
+      url: 'https://youtu.be/lTRiuFIWV54',
+      embedUrl: 'https://www.youtube-nocookie.com/embed/lTRiuFIWV54?autoplay=1&rel=0'
+    },
     {
       id: 'preset_lofi_study',
       name: 'Lofi Girl — Beats to Study To',
@@ -133,7 +128,7 @@ window.FocusAudio = (() => {
   function createAudioEl(slotName) {
     const a = document.createElement('audio');
     a.loop = true;
-    a.preload = 'auto';
+    a.preload = 'none';
     a.setAttribute('playsinline', '');
     a.style.display = 'none';
     a.dataset.focusAudio = slotName;
@@ -229,12 +224,118 @@ window.FocusAudio = (() => {
     }
   };
 
+  function fmtBytes(bytes) {
+    const b = Number(bytes) || 0;
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+    if (b >= 1024) return `${Math.round(b / 1024)} KB`;
+    return `${b} B`;
+  }
+
+  function fmtDurShort(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (!s) return '';
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${String(r).padStart(2, '0')}`;
+  }
+
+  function setLocalTrackMeta(metaList) {
+    localTracks.length = 0;
+    (Array.isArray(metaList) ? metaList : []).forEach((m) => {
+      if (!m || !m.id) return;
+      const parts = ['On-device'];
+      const d = fmtDurShort(m.durationSec);
+      if (d) parts.push(d);
+      if (m.size) parts.push(fmtBytes(m.size));
+      localTracks.push({
+        id: m.id,
+        genre: 'local',
+        layer: 'music',
+        local: true,
+        name: m.title || 'Untitled Audio',
+        sub: parts.join(' · '),
+        durationSec: Number(m.durationSec) || 0,
+        size: Number(m.size) || 0,
+        mimeType: m.mimeType || 'audio/*',
+        addedAt: Number(m.addedAt) || 0
+      });
+    });
+    notify();
+  }
+
+  function getAllTracks() {
+    return [...TRACKS, ...localTracks];
+  }
+
+  function getBuiltinTracks() {
+    return TRACKS.filter((t) => t.builtin);
+  }
+
   function getTrack(id) {
-    return TRACKS.find((t) => t.id === id) || null;
+    return TRACKS.find((t) => t.id === id) || localTracks.find((t) => t.id === id) || null;
   }
 
   function getGenre(id) {
     return GENRES.find((g) => g.id === id) || null;
+  }
+
+  function isCatalogLoaded() {
+    return catalogLoaded;
+  }
+
+  function isCatalogLoading() {
+    return catalogLoading;
+  }
+
+  function getCatalogError() {
+    return catalogError;
+  }
+
+  async function ensureCatalogLoaded() {
+    if (catalogLoaded) return TRACKS;
+    if (catalogPromise) return catalogPromise;
+    catalogLoading = true;
+    catalogError = '';
+    catalogPromise = fetch(CATALOG_URL, { credentials: 'same-origin' })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data) => {
+        const list = Array.isArray(data) ? data : (Array.isArray(data && data.tracks) ? data.tracks : []);
+        const mapped = list
+          .filter((item) => item && item.id && item.src)
+          .map((item) => ({
+            id: item.id,
+            genre: item.genre || 'midnight',
+            layer: 'music',
+            builtin: true,
+            name: item.title || item.name || item.id,
+            sub: item.sub || [item.key, item.bpm ? `${item.bpm} BPM` : ''].filter(Boolean).join(' · '),
+            bpm: Number(item.bpm) || 0,
+            key: item.key || '',
+            durationSec: Number(item.durationSec) || 0,
+            src: item.src,
+            tags: Array.isArray(item.tags) ? item.tags : []
+          }));
+        TRACKS.length = 0;
+        TRACKS.push(...mapped, ...NATURE_TRACKS);
+        catalogLoaded = true;
+        catalogError = '';
+        refreshCacheStatus();
+        notify();
+        return TRACKS;
+      })
+      .catch(() => {
+        catalogError = 'Could not load built-in catalog';
+        catalogPromise = null;
+        notify();
+        return TRACKS;
+      })
+      .finally(() => {
+        catalogLoading = false;
+      });
+    return catalogPromise;
   }
 
   function getArtworkPng() {
@@ -446,6 +547,16 @@ window.FocusAudio = (() => {
   }
 
   async function resolveMusicPlayableUrl(trk) {
+    if (trk.local) {
+      if (!window.FocusDB || !FocusDB.getLocalTrack) {
+        throw new Error('Local storage unavailable');
+      }
+      const rec = await FocusDB.getLocalTrack(trk.id);
+      if (!rec || !rec.blob) {
+        throw new Error('Local audio file missing');
+      }
+      return { url: URL.createObjectURL(rec.blob), isTemp: true };
+    }
     if (!trk.src) return { url: '', isTemp: false };
     const abs = absoluteUrl(trk.src);
     if ('caches' in window) {
@@ -706,14 +817,18 @@ window.FocusAudio = (() => {
 
     const trks = activeSlots.map((s) => getTrack(layers[s].trackId)).filter(Boolean);
     const title = trks.map((t) => t.name).join(' + ');
-    const primaryGenre = trks[0] ? (getGenre(trks[0].genre)?.name || 'Study Soundscapes') : 'Study Soundscapes';
+    const primaryTrk = trks[0] || null;
+    const isPrimaryLocal = Boolean(primaryTrk && primaryTrk.local);
+    const primaryGenre = primaryTrk
+      ? (isPrimaryLocal ? 'Focus OS' : (getGenre(primaryTrk.genre)?.name || 'Study Soundscapes'))
+      : 'Study Soundscapes';
 
     const anyAudible = activeSlots.some((s) => !layers[s].el.paused && Boolean(layers[s].srcUrl));
     const art = getArtworkPng();
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title,
-        artist: 'Focus OS',
+        artist: isPrimaryLocal ? 'Local Library' : 'Focus OS',
         album: primaryGenre,
         artwork: art ? [{ src: art, sizes: '192x192', type: 'image/png' }] : []
       });
@@ -852,7 +967,7 @@ window.FocusAudio = (() => {
         if (isTemp) URL.revokeObjectURL(url);
         return null;
       }
-      await startSlotUrl(L, url, isTemp, 38);
+      await startSlotUrl(L, url, isTemp, trk.durationSec || 38);
       return trk.id;
     } catch (_) {
       if (token === L.reqToken) {
@@ -901,7 +1016,11 @@ window.FocusAudio = (() => {
   }
 
   async function toggleTrack(trackId) {
-    const trk = getTrack(trackId);
+    let trk = getTrack(trackId);
+    if (!trk && !catalogLoaded) {
+      await ensureCatalogLoaded();
+      trk = getTrack(trackId);
+    }
     if (!trk) return null;
     lastError = '';
 
@@ -944,6 +1063,9 @@ window.FocusAudio = (() => {
 
   async function applyMix(mix) {
     if (!mix) return;
+    if (mix.musicId && !getTrack(mix.musicId) && !catalogLoaded) {
+      await ensureCatalogLoaded();
+    }
     lastError = '';
     paused = false;
 
@@ -1194,8 +1316,9 @@ window.FocusAudio = (() => {
     notify();
   }
 
-  function skipTrack(delta) {
-    const pool = TRACKS.filter((t) => t.layer === 'music');
+  async function skipTrack(delta) {
+    if (!catalogLoaded) await ensureCatalogLoaded();
+    const pool = getAllTracks().filter((t) => t.layer === 'music');
     if (pool.length === 0) return;
     const curId = layers.music.trackId;
     const idx = pool.findIndex((t) => t.id === curId);
@@ -1262,7 +1385,9 @@ window.FocusAudio = (() => {
       activeIds,
       anyActive: activeIds.length > 0,
       anyRendering: layers.music.rendering || layers.amb1.rendering || layers.amb2.rendering,
-      cachedCount: cachedIds.size
+      cachedCount: cachedIds.size,
+      catalogLoaded,
+      catalogLoading
     };
   }
 
@@ -1278,16 +1403,21 @@ window.FocusAudio = (() => {
     onSkipCb = cb;
   }
 
-  // Hydrate offline cache status asynchronously
-  refreshCacheStatus();
-
   return {
     AUDIO_CACHE_NAME,
     GENRES,
     TRACKS,
+    localTracks,
     STREAM_PRESETS,
+    getAllTracks,
+    getBuiltinTracks,
     getTrack,
     getGenre,
+    ensureCatalogLoaded,
+    isCatalogLoaded,
+    isCatalogLoading,
+    getCatalogError,
+    setLocalTrackMeta,
     parseStreamUrl,
     toggleTrack,
     applyMix,
