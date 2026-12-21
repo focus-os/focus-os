@@ -2673,3 +2673,337 @@ body.zen-mode #view-timer {
   padding-top: 2px;
 }
 
+/* ========== V12: 4-TAB TOPBAR, TIMER MINI-PLAYER & DEDICATED MUSIC VIEW ========== */
+
+/* Ensure 4 top-nav tabs (Events | Timer | Stats | Music) stay clear of gear icon on narrow phones */
+@media (max-width: 480px) {
+  .topbar {
+    justify-content: flex-start;
+    padding: 0 56px 0 18px;
+  }
+  .nav-tabs {
+    gap: 20px;
+  }
+  .nav-tab {
+    font-size: 13px;
+  }
+  .timer-bottom-bar {
+    column-gap: 10px;
+  }
+  .timer-bottom-left {
+    gap: 6px;
+  }
+  .timer-bottom-left .text-action {
+    font-size: 11.5px;
+  }
+}
+
+/* Flat, borderless Timer mini-player (preserves ~80% negative space) */
+.timer-bottom-stack {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.timer-bottom-stack .timer-bottom-bar {
+  padding-bottom: 4px;
+}
+
+.timer-mini-player {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 2px 0 8px;
+  transition: opacity 0.25s ease;
+}
+
+.timer-mini-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.timer-mini-btn {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--fg-muted);
+  transition: color 0.15s ease;
+}
+
+.timer-mini-btn:hover,
+.timer-mini-btn:active {
+  color: var(--fg);
+}
+
+.timer-mini-play {
+  font-size: 10px;
+  color: var(--fg-soft);
+}
+
+.timer-mini-title {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--fg-muted);
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  letter-spacing: 0.01em;
+}
+
+@media (min-width: 560px) {
+  .timer-mini-title {
+    max-width: 380px;
+  }
+}
+
+.timer-mini-title:hover,
+.timer-mini-title:active {
+  color: var(--fg);
+}
+
+body.zen-mode #view-timer .timer-mini-player {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Dedicated Music Tab (#view-music) */
+#view-music {
+  padding: 24px 20px 64px;
+}
+
+.music-layout {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.music-left-col,
+.music-right-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+@media (min-width: 780px) {
+  #view-music {
+    padding: 36px 28px 64px;
+  }
+  .music-layout {
+    display: grid;
+    grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+    gap: 48px;
+    align-items: start;
+  }
+  .music-left-col {
+    position: sticky;
+    top: 78px;
+  }
+  .music-track-list,
+  .music-stream-panel {
+    max-height: calc(100dvh - 210px);
+  }
+}
+
+/* Now Playing Header — single subtle bottom hairline, zero box card */
+.music-now-playing {
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.music-np-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.music-np-genre {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.music-np-meta > .muted-xs {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.music-np-title {
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+  margin: 0 0 6px;
+}
+
+.music-np-sub {
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  margin-bottom: 24px;
+  min-height: 18px;
+}
+
+.music-np-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  margin-bottom: 24px;
+}
+
+.music-ctrl-btn {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  padding: 6px 12px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius);
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.music-ctrl-btn:hover,
+.music-ctrl-btn:active {
+  color: var(--fg);
+  border-color: var(--line);
+}
+
+.music-play-btn {
+  width: 52px;
+  height: 52px;
+}
+
+.music-progress-wrap {
+  margin-bottom: 18px;
+}
+
+.music-progress-track {
+  position: relative;
+  width: 100%;
+  height: 1.5px;
+  background: var(--line-subtle);
+  cursor: pointer;
+}
+
+/* Invisible taller tap area so seeking on mobile is effortless */
+.music-progress-track::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -10px;
+  bottom: -10px;
+}
+
+.music-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: #FFFFFF;
+  transition: width 0.2s linear;
+}
+
+.music-progress-times {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 7px;
+  font-size: 11px;
+}
+
+.music-master-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.music-master-label {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  width: 50px;
+  flex-shrink: 0;
+}
+
+/* Embedded Active Mix Strip */
+.music-mixer {
+  margin-top: 18px;
+  padding-top: 0;
+  border-top: none;
+  gap: 12px;
+}
+
+/* Subtle underlined search / filter input (100-track ready) */
+.music-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line-subtle);
+  padding-bottom: 8px;
+  margin-bottom: 14px;
+}
+
+.music-search-row:focus-within {
+  border-bottom-color: var(--line-strong);
+}
+
+.music-search-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--fg);
+  background: transparent;
+}
+
+.music-search-input::placeholder {
+  color: var(--fg-muted);
+}
+
+/* Remove browser's default blue/white search clear button */
+.music-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.music-genres {
+  gap: 18px;
+  margin-bottom: 8px;
+}
+
+.music-track-list {
+  min-height: 220px;
+  max-height: none;
+  overflow-y: auto;
+}
+
+.music-stream-panel {
+  min-height: 220px;
+  max-height: none;
+}
+
+

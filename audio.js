@@ -1,6 +1,6 @@
-// Focus OS v11 — Hybrid Multi-Instrument MP3 + Dual Ambient Procedural Audio Engine
-// 15 real multi-instrument MP3 loops (4 genres) + 8 seamless Web Audio layers (Genre 5)
-// + 3-layer mixer (1 music + up to 2 ambient) + smart focus-os-audio-v1 Cache API + MediaSession + Stream presets.
+// Focus OS v12 — Hybrid Multi-Instrument Opus + Dual Ambient Procedural Audio Engine
+// 15 real multi-instrument Ogg Opus loops (4 genres) + 8 seamless Web Audio layers (Genre 5)
+// + 3-layer mixer (1 music + up to 2 ambient) + master volume + progress hairline + smart focus-os-audio-v1 Cache API + MediaSession + Stream presets.
 window.FocusAudio = (() => {
   const AUDIO_CACHE_NAME = 'focus-os-audio-v1';
 
@@ -9,34 +9,34 @@ window.FocusAudio = (() => {
     { id: 'chillhop',  name: 'Chillhop & Lo-Fi',     layer: 'music' },
     { id: 'classical', name: 'Piano & Classical',    layer: 'music' },
     { id: 'world',     name: 'Acoustic & World',     layer: 'music' },
-    { id: 'ambient',   name: 'Deep Ambient',         layer: 'music' },
+    { id: 'ambient',   name: 'Deep Ambient & Space', layer: 'music' },
     { id: 'nature',    name: 'Nature & Noise',       layer: 'ambience' },
     { id: 'stream',    name: 'Stream',               layer: 'stream' }
   ];
 
   const TRACKS = [
-    // GENRE 1 — CHILLHOP & LO-FI (MP3)
-    { id: 'rainy_rhodes',       genre: 'chillhop',  layer: 'music', name: 'Rainy Rhodes',          sub: 'Fmaj7–Cmaj7 · 74 BPM · Electric piano & brushes', src: './assets/audio/rainy_rhodes.mp3' },
-    { id: 'tokyo_midnight',     genre: 'chillhop',  layer: 'music', name: 'Tokyo Midnight',        sub: 'D minor · 80 BPM · Rhodes, jazz guitar & boom-bap', src: './assets/audio/tokyo_midnight.mp3' },
-    { id: 'coffeehouse_jazz',   genre: 'chillhop',  layer: 'music', name: 'Coffeehouse Jazz',      sub: 'B♭ major · 86 BPM · Vibraphone, upright bass & ride', src: './assets/audio/coffeehouse_jazz.mp3' },
-    { id: 'cassette_nostalgia', genre: 'chillhop',  layer: 'music', name: 'Cassette Nostalgia',    sub: 'G major · 70 BPM · Warm synth keys & vinyl warmth', src: './assets/audio/cassette_nostalgia.mp3' },
+    // GENRE 1 — CHILLHOP & LO-FI (OPUS)
+    { id: 'rainy_rhodes',       genre: 'chillhop',  layer: 'music', name: 'Rainy Rhodes',          sub: 'Fmaj7–Cmaj7 · 74 BPM · Electric piano & brushes', src: './assets/audio/rainy_rhodes.opus' },
+    { id: 'tokyo_midnight',     genre: 'chillhop',  layer: 'music', name: 'Tokyo Midnight',        sub: 'D minor · 80 BPM · Rhodes, jazz guitar & boom-bap', src: './assets/audio/tokyo_midnight.opus' },
+    { id: 'coffeehouse_jazz',   genre: 'chillhop',  layer: 'music', name: 'Coffeehouse Jazz',      sub: 'B♭ major · 86 BPM · Vibraphone, upright bass & ride', src: './assets/audio/coffeehouse_jazz.opus' },
+    { id: 'cassette_nostalgia', genre: 'chillhop',  layer: 'music', name: 'Cassette Nostalgia',    sub: 'G major · 70 BPM · Warm synth keys & vinyl warmth', src: './assets/audio/cassette_nostalgia.opus' },
 
-    // GENRE 2 — PIANO & CLASSICAL (MP3)
-    { id: 'nocturne_cm',        genre: 'classical', layer: 'music', name: 'Nocturne in C Minor',   sub: 'C minor · 62 BPM · Solo grand piano arpeggios', src: './assets/audio/nocturne_cm.mp3' },
-    { id: 'gymnopedie_drift',   genre: 'classical', layer: 'music', name: 'Gymnopédie Drift',      sub: 'D major · 68 BPM · Felt-style slow waltz chords', src: './assets/audio/gymnopedie_drift.mp3' },
-    { id: 'cello_keys',         genre: 'classical', layer: 'music', name: 'Cello & Keys',          sub: 'A minor · 58 BPM · Solo sustained cello & piano', src: './assets/audio/cello_keys.mp3' },
-    { id: 'glass_music_box',    genre: 'classical', layer: 'music', name: 'Glass Music Box',       sub: 'E major · 76 BPM · Minimalist celesta & harp', src: './assets/audio/glass_music_box.mp3' },
+    // GENRE 2 — PIANO & CLASSICAL (OPUS)
+    { id: 'nocturne_cm',        genre: 'classical', layer: 'music', name: 'Nocturne in C Minor',   sub: 'C minor · 62 BPM · Solo grand piano arpeggios', src: './assets/audio/nocturne_cm.opus' },
+    { id: 'gymnopedie_drift',   genre: 'classical', layer: 'music', name: 'Gymnopédie Drift',      sub: 'D major · 68 BPM · Felt-style slow waltz chords', src: './assets/audio/gymnopedie_drift.opus' },
+    { id: 'cello_keys',         genre: 'classical', layer: 'music', name: 'Cello & Keys',          sub: 'A minor · 58 BPM · Solo sustained cello & piano', src: './assets/audio/cello_keys.opus' },
+    { id: 'glass_music_box',    genre: 'classical', layer: 'music', name: 'Glass Music Box',       sub: 'E major · 76 BPM · Minimalist celesta & harp', src: './assets/audio/glass_music_box.opus' },
 
-    // GENRE 3 — ACOUSTIC & WORLD (MP3)
-    { id: 'kyoto_koto',         genre: 'world',     layer: 'music', name: 'Kyoto Koto',            sub: 'D pentatonic · 66 BPM · Koto & shakuhachi swells', src: './assets/audio/kyoto_koto.mp3' },
-    { id: 'nylon_study',        genre: 'world',     layer: 'music', name: 'Nylon Study',           sub: 'G major · 78 BPM · Fingerstyle acoustic guitar', src: './assets/audio/nylon_study.mp3' },
-    { id: 'nordic_harp',        genre: 'world',     layer: 'music', name: 'Nordic Harp',           sub: 'C Lydian · 60 BPM · Concert harp & soft strings', src: './assets/audio/nordic_harp.mp3' },
+    // GENRE 3 — ACOUSTIC & WORLD (OPUS)
+    { id: 'kyoto_koto',         genre: 'world',     layer: 'music', name: 'Kyoto Koto',            sub: 'D pentatonic · 66 BPM · Koto & shakuhachi swells', src: './assets/audio/kyoto_koto.opus' },
+    { id: 'nylon_study',        genre: 'world',     layer: 'music', name: 'Nylon Study',           sub: 'G major · 78 BPM · Fingerstyle acoustic guitar', src: './assets/audio/nylon_study.opus' },
+    { id: 'nordic_harp',        genre: 'world',     layer: 'music', name: 'Nordic Harp',           sub: 'C Lydian · 60 BPM · Concert harp & soft strings', src: './assets/audio/nordic_harp.opus' },
 
-    // GENRE 4 — DEEP AMBIENT & SPACE (MP3)
-    { id: 'orbital_drift',      genre: 'ambient',   layer: 'music', name: 'Orbital Drift',         sub: 'E♭ Lydian · 50 BPM · Slow analog pads & fifths', src: './assets/audio/orbital_drift.mp3' },
-    { id: 'submerged_horizon',  genre: 'ambient',   layer: 'music', name: 'Submerged Horizon',     sub: 'F♯ minor · 54 BPM · Filtered choir & pad wash', src: './assets/audio/submerged_horizon.mp3' },
-    { id: 'tibetan_resonance',  genre: 'ambient',   layer: 'music', name: 'Tibetan Resonance',     sub: 'Harmonic bowls · Slow beating bell overtones', src: './assets/audio/tibetan_resonance.mp3' },
-    { id: 'gamma_40_pad',       genre: 'ambient',   layer: 'music', name: '40Hz Gamma Focus Pad',  sub: '40 Hz binaural + AM warm drone (headphones best)', src: './assets/audio/gamma_40_pad.mp3' },
+    // GENRE 4 — DEEP AMBIENT & SPACE (OPUS)
+    { id: 'orbital_drift',      genre: 'ambient',   layer: 'music', name: 'Orbital Drift',         sub: 'E♭ Lydian · 50 BPM · Slow analog pads & fifths', src: './assets/audio/orbital_drift.opus' },
+    { id: 'submerged_horizon',  genre: 'ambient',   layer: 'music', name: 'Submerged Horizon',     sub: 'F♯ minor · 54 BPM · Filtered choir & pad wash', src: './assets/audio/submerged_horizon.opus' },
+    { id: 'tibetan_resonance',  genre: 'ambient',   layer: 'music', name: 'Tibetan Resonance',     sub: 'Harmonic bowls · Slow beating bell overtones', src: './assets/audio/tibetan_resonance.opus' },
+    { id: 'gamma_40_pad',       genre: 'ambient',   layer: 'music', name: '40Hz Gamma Focus Pad',  sub: '40 Hz binaural + AM warm drone (headphones best)', src: './assets/audio/gamma_40_pad.opus' },
 
     // GENRE 5 — NATURE & FOCUS NOISE (Procedural Web Audio -> seamless loop WAV)
     { id: 'light_rain',      genre: 'nature', layer: 'ambience', name: 'Light Rain',        sub: 'Gentle steady drizzle outside' },
@@ -79,15 +79,29 @@ window.FocusAudio = (() => {
 
   // Procedural ambient WAV blob cache (up to 8 layers, instant re-toggle)
   const ambBlobCache = new Map();
-  // Smart offline MP3 cache tracking (synced with focus-os-audio-v1 Cache API)
+  // Smart offline Opus cache tracking (synced with focus-os-audio-v1 Cache API)
   const cachedIds = new Set();
   const cachingIds = new Set();
 
   let artworkPngUrl = null;
   let paused = false;
+  let masterVolume = 1.0;
   let lastError = '';
   let listeners = [];
+  let progressListeners = [];
   let onSkipCb = null;
+
+  function emitProgress() {
+    const p = getProgress();
+    progressListeners.forEach((fn) => {
+      try { fn(p); } catch (_) {}
+    });
+  }
+
+  function applyEffectiveVolume(L) {
+    if (!L || L.rendering || !L.srcUrl) return;
+    L.el.volume = Math.min(1, Math.max(0, L.volume * masterVolume));
+  }
 
   function createAudioEl(slotName) {
     const a = document.createElement('audio');
@@ -104,11 +118,25 @@ window.FocusAudio = (() => {
     a.addEventListener('play', () => {
       if (layers[slotName].trackId && !layers[slotName].rendering) {
         syncMediaSession();
+        emitProgress();
       }
     });
     a.addEventListener('pause', () => {
       if (layers[slotName].trackId && !layers[slotName].rendering) {
         syncMediaSession();
+        emitProgress();
+      }
+    });
+    a.addEventListener('timeupdate', () => {
+      const primarySlot = layers.music.trackId ? 'music' : (layers.amb1.trackId ? 'amb1' : 'amb2');
+      if (slotName === primarySlot && layers[slotName].trackId && !layers[slotName].rendering) {
+        emitProgress();
+      }
+    });
+    a.addEventListener('loadedmetadata', () => {
+      if (layers[slotName].trackId && Number.isFinite(a.duration) && a.duration > 0) {
+        layers[slotName].loopSec = a.duration;
+        emitProgress();
       }
     });
     return a;
@@ -720,7 +748,7 @@ window.FocusAudio = (() => {
     L.el.src = url;
     L.el.loop = true;
     L.el.muted = false;
-    L.el.volume = L.volume;
+    applyEffectiveVolume(L);
     L.el.load();
 
     await waitForAudioReady(L.el);
@@ -909,7 +937,7 @@ window.FocusAudio = (() => {
       const L = layers[k];
       if (L.trackId && L.srcUrl) {
         L.el.muted = false;
-        L.el.volume = L.volume;
+        applyEffectiveVolume(L);
         L.el.play().then(() => {
           syncMediaSession();
           notify();
@@ -929,6 +957,7 @@ window.FocusAudio = (() => {
     lastError = '';
     if (!anyTrackSelected()) paused = false;
     syncMediaSession();
+    emitProgress();
     notify();
   }
 
@@ -939,6 +968,7 @@ window.FocusAudio = (() => {
     paused = false;
     lastError = '';
     syncMediaSession();
+    emitProgress();
     notify();
   }
 
@@ -955,9 +985,39 @@ window.FocusAudio = (() => {
     const L = layers[slotName];
     if (!L) return;
     L.volume = Math.min(1, Math.max(0, Number(val)));
-    if (L.srcUrl && !L.rendering) {
-      L.el.volume = L.volume;
+    applyEffectiveVolume(L);
+  }
+
+  function setMasterVolume(val) {
+    masterVolume = Math.min(1, Math.max(0, Number(val)));
+    ['music', 'amb1', 'amb2'].forEach((k) => applyEffectiveVolume(layers[k]));
+  }
+
+  function getProgress() {
+    const slot = layers.music.trackId ? layers.music
+      : (layers.amb1.trackId ? layers.amb1 : (layers.amb2.trackId ? layers.amb2 : null));
+    if (!slot || !slot.trackId || slot.rendering) {
+      return { currentTime: 0, duration: 0, pct: 0 };
     }
+    const dur = (Number.isFinite(slot.el.duration) && slot.el.duration > 0)
+      ? slot.el.duration
+      : (slot.loopSec || 0);
+    const cur = Number.isFinite(slot.el.currentTime) ? slot.el.currentTime : 0;
+    const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+    return { currentTime: cur, duration: dur, pct };
+  }
+
+  function seekPct(pct) {
+    const slot = layers.music.trackId ? layers.music
+      : (layers.amb1.trackId ? layers.amb1 : (layers.amb2.trackId ? layers.amb2 : null));
+    if (!slot || !slot.trackId || slot.rendering) return;
+    const dur = Number.isFinite(slot.el.duration) && slot.el.duration > 0 ? slot.el.duration : 0;
+    if (dur <= 0) return;
+    const clamped = Math.min(1, Math.max(0, Number(pct)));
+    try {
+      slot.el.currentTime = clamped * dur;
+      emitProgress();
+    } catch (_) {}
   }
 
   function getState() {
@@ -972,6 +1032,7 @@ window.FocusAudio = (() => {
       musicRendering: layers.music.rendering,
       amb1Rendering: layers.amb1.rendering,
       amb2Rendering: layers.amb2.rendering,
+      masterVol: masterVolume,
       musicVol: layers.music.volume,
       amb1Vol: layers.amb1.volume,
       amb2Vol: layers.amb2.volume,
@@ -985,6 +1046,10 @@ window.FocusAudio = (() => {
 
   function onChange(cb) {
     listeners.push(cb);
+  }
+
+  function onProgress(cb) {
+    progressListeners.push(cb);
   }
 
   function setSkipHandler(cb) {
@@ -1012,6 +1077,9 @@ window.FocusAudio = (() => {
     stop: stopAll,
     skipTrack,
     setLayerVolume,
+    setMasterVolume,
+    getProgress,
+    seekPct,
     isCached,
     isCaching,
     cacheTrack,
@@ -1020,6 +1088,7 @@ window.FocusAudio = (() => {
     refreshCacheStatus,
     getState,
     onChange,
+    onProgress,
     setSkipHandler
   };
 })();

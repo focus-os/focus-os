@@ -9,7 +9,7 @@
   <title>Focus OS</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=12" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -18,6 +18,7 @@
       <button class="nav-tab active" data-view="events">Events</button>
       <button class="nav-tab" data-view="timer">Timer</button>
       <button class="nav-tab" data-view="stats">Stats</button>
+      <button class="nav-tab" data-view="music">Music</button>
     </nav>
     <button class="icon-btn" id="btn-open-settings" aria-label="Settings"></button>
   </header>
@@ -74,14 +75,25 @@
       </div>
     </section>
 
-    <div class="timer-bottom-bar">
-      <div class="timer-bottom-left">
-        <button class="text-action muted" id="timer-btn-awake">Awake: Off</button>
-        <span class="sub-switch-sep">|</span>
-        <button class="text-action muted" id="timer-btn-sound">Sound: Off</button>
+    <div class="timer-bottom-stack">
+      <div class="timer-bottom-bar">
+        <div class="timer-bottom-left">
+          <button class="text-action muted" id="timer-btn-awake">Awake: Off</button>
+          <span class="sub-switch-sep" id="timer-sound-sep">|</span>
+          <button class="text-action muted" id="timer-btn-sound">Sound: Off</button>
+        </div>
+        <button class="circle-outline-btn" id="timer-btn-toggle" aria-label="Start or Pause"></button>
+        <button class="text-action muted hidden" id="timer-btn-reset-pomo">Reset</button>
       </div>
-      <button class="circle-outline-btn" id="timer-btn-toggle" aria-label="Start or Pause"></button>
-      <button class="text-action muted hidden" id="timer-btn-reset-pomo">Reset</button>
+
+      <div class="timer-mini-player hidden" id="timer-mini-player" aria-label="Audio mini player">
+        <div class="timer-mini-controls">
+          <button class="timer-mini-btn" id="mini-btn-prev" aria-label="Previous track">‹</button>
+          <button class="timer-mini-btn timer-mini-play" id="mini-btn-playpause" aria-label="Play or pause">❚❚</button>
+          <button class="timer-mini-btn" id="mini-btn-next" aria-label="Next track">›</button>
+        </div>
+        <button class="timer-mini-title" id="mini-btn-open" title="Open Music tab">Sound</button>
+      </div>
     </div>
   </main>
 
@@ -105,6 +117,138 @@
     </div>
 
     <div class="stats-stage" id="stats-content"></div>
+  </main>
+
+  <!-- VIEW: MUSIC (DEDICATED v12 AUDIO ENGINE) -->
+  <main class="view" id="view-music">
+    <div class="music-layout">
+      <!-- LEFT COLUMN: NOW PLAYING + ACTIVE MIX -->
+      <section class="music-left-col">
+        <div class="music-now-playing">
+          <div class="music-np-meta">
+            <span class="music-np-genre" id="music-np-genre">Study Audio</span>
+            <span class="muted-xs" id="audio-now-playing">Off</span>
+          </div>
+          <h1 class="music-np-title" id="music-np-title">Nothing playing</h1>
+          <div class="music-np-sub" id="music-np-sub">Select a track or ambient layer to start</div>
+
+          <div class="music-np-controls">
+            <button class="music-ctrl-btn" id="music-btn-prev" aria-label="Previous track">Prev</button>
+            <button class="circle-outline-btn music-play-btn" id="music-btn-playpause" aria-label="Play or Pause"></button>
+            <button class="music-ctrl-btn" id="music-btn-next" aria-label="Next track">Next</button>
+          </div>
+
+          <div class="music-progress-wrap">
+            <div class="music-progress-track" id="music-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="music-progress-fill" id="music-progress-fill"></div>
+            </div>
+            <div class="music-progress-times muted-xs tabular">
+              <span id="music-time-cur">0:00</span>
+              <span id="music-time-dur">0:00</span>
+            </div>
+          </div>
+
+          <div class="music-master-row">
+            <span class="music-master-label">Master</span>
+            <input type="range" min="0" max="100" value="100" class="audio-slider" id="music-master-vol" aria-label="Master volume" />
+            <span class="muted-xs tabular audio-pct" id="music-master-pct">100%</span>
+          </div>
+        </div>
+
+        <!-- COMPACT ACTIVE MIX STRIP -->
+        <div class="audio-mixer music-mixer" id="audio-mixer">
+          <div class="audio-mixer-head">
+            <span class="audio-mixer-title">ACTIVE MIX <span class="muted-xs tabular" id="mix-count-label"></span></span>
+            <div class="row-actions">
+              <button class="hairline-btn hidden" id="audio-btn-save-mix">Save Mix</button>
+              <button class="text-action muted hidden" id="audio-btn-stop">Stop All</button>
+            </div>
+          </div>
+
+          <div class="audio-save-mix-row hidden" id="audio-save-mix-row">
+            <input type="text" class="embedded-input audio-save-mix-input" id="audio-save-mix-name" placeholder="Mix name" maxlength="48" />
+            <button class="hairline-btn" id="audio-save-mix-confirm">Save</button>
+            <button class="text-action muted" id="audio-save-mix-cancel">Cancel</button>
+          </div>
+
+          <div class="audio-mix-empty muted-xs" id="mix-empty-hint">Pick 1 music track + up to 2 nature layers.</div>
+
+          <div class="audio-mix-row hidden" id="mix-music-row">
+            <div class="audio-mix-top">
+              <span class="audio-mix-label">Music · <span id="mix-music-name">Off</span></span>
+              <button class="tiny-icon-btn" id="mix-music-clear" aria-label="Clear music">×</button>
+            </div>
+            <div class="audio-mix-slider-row">
+              <input type="range" min="0" max="100" value="48" class="audio-slider" id="audio-music-vol" />
+              <span class="muted-xs tabular audio-pct" id="audio-music-pct">48%</span>
+            </div>
+          </div>
+
+          <div class="audio-mix-row hidden" id="mix-amb1-row">
+            <div class="audio-mix-top">
+              <span class="audio-mix-label">Layer 1 · <span id="mix-amb1-name">Off</span></span>
+              <button class="tiny-icon-btn" id="mix-amb1-clear" aria-label="Clear layer 1">×</button>
+            </div>
+            <div class="audio-mix-slider-row">
+              <input type="range" min="0" max="100" value="36" class="audio-slider" id="audio-amb1-vol" />
+              <span class="muted-xs tabular audio-pct" id="audio-amb1-pct">36%</span>
+            </div>
+          </div>
+
+          <div class="audio-mix-row hidden" id="mix-amb2-row">
+            <div class="audio-mix-top">
+              <span class="audio-mix-label">Layer 2 · <span id="mix-amb2-name">Off</span></span>
+              <button class="tiny-icon-btn" id="mix-amb2-clear" aria-label="Clear layer 2">×</button>
+            </div>
+            <div class="audio-mix-slider-row">
+              <input type="range" min="0" max="100" value="28" class="audio-slider" id="audio-amb2-vol" />
+              <span class="muted-xs tabular audio-pct" id="audio-amb2-pct">28%</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: SEARCH + GENRE TABS + TRACK LIST / STREAM -->
+      <section class="music-right-col">
+        <div class="music-search-row">
+          <input type="search" class="music-search-input" id="music-search" placeholder="Filter tracks..." autocomplete="off" spellcheck="false" />
+          <button class="tiny-icon-btn hidden" id="music-search-clear" aria-label="Clear filter">×</button>
+        </div>
+
+        <div class="audio-genres music-genres" id="audio-genres" role="tablist"></div>
+
+        <div class="audio-track-list music-track-list" id="audio-track-list"></div>
+
+        <!-- OPT-IN STREAM TAB PANEL -->
+        <div class="audio-stream-panel music-stream-panel hidden" id="audio-stream-panel">
+          <div class="audio-stream-input-row">
+            <input type="url" class="embedded-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube / YouTube Music URL" autocomplete="off" spellcheck="false" />
+            <button class="hairline-btn" id="audio-stream-load">Load</button>
+          </div>
+          <div class="audio-stream-error muted-xs hidden" id="audio-stream-error"></div>
+
+          <div class="audio-stream-frame-wrap hidden" id="audio-stream-frame-wrap">
+            <div class="audio-stream-active-bar">
+              <span class="audio-mix-label" id="audio-stream-active-label">Stream active</span>
+              <button class="text-action muted" id="audio-stream-stop">Stop</button>
+            </div>
+            <div class="audio-stream-aspect">
+              <iframe
+                id="audio-stream-iframe"
+                title="Focus OS Study Stream"
+                allow="autoplay; encrypted-media; picture-in-picture"
+                allowfullscreen
+                referrerpolicy="strict-origin-when-cross-origin"
+              ></iframe>
+            </div>
+          </div>
+
+          <div class="audio-stream-presets-label">BUILT-IN STUDY STREAMS</div>
+          <div class="audio-stream-presets" id="audio-stream-presets"></div>
+          <div class="muted-xs audio-stream-note">Local Rain &amp; Noise layers keep playing underneath.</div>
+        </div>
+      </section>
+    </div>
   </main>
 
   <!-- VIEW: SETTINGS -->
@@ -225,7 +369,7 @@
 
       <div class="settings-row">
         <div class="settings-row-info">
-          <div class="settings-key">App cache (v11)</div>
+          <div class="settings-key">App cache (v12)</div>
           <div class="settings-sub">Reload latest files without touching your study data</div>
         </div>
         <button class="text-action" id="btn-force-refresh">Force Refresh</button>
@@ -416,106 +560,6 @@
     </div>
   </div>
 
-  <!-- MODAL: STUDY MUSIC / SOUNDSCAPES (v11 3-LAYER MIXER + STREAM) -->
-  <div class="modal-backdrop hidden" id="modal-audio">
-    <div class="hairline-dialog audio-dialog">
-      <div class="audio-head">
-        <span class="dialog-title" style="margin:0">Study Soundscapes</span>
-        <span class="muted-xs" id="audio-now-playing">Off</span>
-      </div>
-
-      <div class="audio-genres" id="audio-genres" role="tablist"></div>
-
-      <div class="audio-track-list" id="audio-track-list"></div>
-
-      <!-- OPT-IN STREAM TAB PANEL -->
-      <div class="audio-stream-panel hidden" id="audio-stream-panel">
-        <div class="audio-stream-input-row">
-          <input type="url" class="embedded-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube / YouTube Music URL" autocomplete="off" spellcheck="false" />
-          <button class="hairline-btn" id="audio-stream-load">Load</button>
-        </div>
-        <div class="audio-stream-error muted-xs hidden" id="audio-stream-error"></div>
-
-        <div class="audio-stream-frame-wrap hidden" id="audio-stream-frame-wrap">
-          <div class="audio-stream-active-bar">
-            <span class="audio-mix-label" id="audio-stream-active-label">Stream active</span>
-            <button class="text-action muted" id="audio-stream-stop">Stop</button>
-          </div>
-          <div class="audio-stream-aspect">
-            <iframe
-              id="audio-stream-iframe"
-              title="Focus OS Study Stream"
-              allow="autoplay; encrypted-media; picture-in-picture"
-              allowfullscreen
-              referrerpolicy="strict-origin-when-cross-origin"
-            ></iframe>
-          </div>
-        </div>
-
-        <div class="audio-stream-presets-label">BUILT-IN STUDY STREAMS</div>
-        <div class="audio-stream-presets" id="audio-stream-presets"></div>
-        <div class="muted-xs audio-stream-note">Local Rain &amp; Noise layers keep playing underneath.</div>
-      </div>
-
-      <!-- COMPACT ACTIVE MIX STRIP -->
-      <div class="audio-mixer" id="audio-mixer">
-        <div class="audio-mixer-head">
-          <span class="audio-mixer-title">ACTIVE MIX <span class="muted-xs tabular" id="mix-count-label"></span></span>
-          <button class="hairline-btn hidden" id="audio-btn-save-mix">Save Mix</button>
-        </div>
-
-        <div class="audio-save-mix-row hidden" id="audio-save-mix-row">
-          <input type="text" class="embedded-input audio-save-mix-input" id="audio-save-mix-name" placeholder="Mix name" maxlength="48" />
-          <button class="hairline-btn" id="audio-save-mix-confirm">Save</button>
-          <button class="text-action muted" id="audio-save-mix-cancel">Cancel</button>
-        </div>
-
-        <div class="audio-mix-empty muted-xs" id="mix-empty-hint">Pick 1 music track + up to 2 nature layers.</div>
-
-        <div class="audio-mix-row hidden" id="mix-music-row">
-          <div class="audio-mix-top">
-            <span class="audio-mix-label">Music · <span id="mix-music-name">Off</span></span>
-            <button class="tiny-icon-btn" id="mix-music-clear" aria-label="Clear music">×</button>
-          </div>
-          <div class="audio-mix-slider-row">
-            <input type="range" min="0" max="100" value="48" class="audio-slider" id="audio-music-vol" />
-            <span class="muted-xs tabular audio-pct" id="audio-music-pct">48%</span>
-          </div>
-        </div>
-
-        <div class="audio-mix-row hidden" id="mix-amb1-row">
-          <div class="audio-mix-top">
-            <span class="audio-mix-label">Layer 1 · <span id="mix-amb1-name">Off</span></span>
-            <button class="tiny-icon-btn" id="mix-amb1-clear" aria-label="Clear layer 1">×</button>
-          </div>
-          <div class="audio-mix-slider-row">
-            <input type="range" min="0" max="100" value="36" class="audio-slider" id="audio-amb1-vol" />
-            <span class="muted-xs tabular audio-pct" id="audio-amb1-pct">36%</span>
-          </div>
-        </div>
-
-        <div class="audio-mix-row hidden" id="mix-amb2-row">
-          <div class="audio-mix-top">
-            <span class="audio-mix-label">Layer 2 · <span id="mix-amb2-name">Off</span></span>
-            <button class="tiny-icon-btn" id="mix-amb2-clear" aria-label="Clear layer 2">×</button>
-          </div>
-          <div class="audio-mix-slider-row">
-            <input type="range" min="0" max="100" value="28" class="audio-slider" id="audio-amb2-vol" />
-            <span class="muted-xs tabular audio-pct" id="audio-amb2-pct">28%</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="dialog-actions" style="margin-top:12px">
-        <div class="row-actions">
-          <button class="text-action muted hidden" id="audio-btn-pause">Pause</button>
-          <button class="text-action muted" id="audio-btn-stop">Stop All</button>
-        </div>
-        <button class="text-action" id="audio-btn-close">Close</button>
-      </div>
-    </div>
-  </div>
-
   <!-- MODAL: QUICK TRIM / NOTE AFTER STOP -->
   <div class="modal-backdrop hidden" id="modal-trim">
     <div class="hairline-dialog">
@@ -545,12 +589,12 @@
     </div>
   </div>
 
-  <script src="./icons.js?v=11"></script>
-  <script src="./db.js?v=11"></script>
-  <script src="./audio.js?v=11"></script>
-  <script src="./stats-day.js?v=11"></script>
-  <script src="./stats-macro.js?v=11"></script>
-  <script src="./stats-extra.js?v=11"></script>
-  <script src="./app.js?v=11"></script>
+  <script src="./icons.js?v=12"></script>
+  <script src="./db.js?v=12"></script>
+  <script src="./audio.js?v=12"></script>
+  <script src="./stats-day.js?v=12"></script>
+  <script src="./stats-macro.js?v=12"></script>
+  <script src="./stats-extra.js?v=12"></script>
+  <script src="./app.js?v=12"></script>
 </body>
 </html>
