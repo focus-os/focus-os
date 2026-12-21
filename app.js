@@ -771,54 +771,13 @@
     return { todaySec, subjectSec, todayKey };
   }
 
-  function buildMiniPlayerTitle(st) {
-    if (st.anyActive) {
-      const mTrk = st.musicId ? FocusAudio.getTrack(st.musicId) : null;
-      const ambTrks = [st.amb1Id, st.amb2Id].filter(Boolean).map((id) => FocusAudio.getTrack(id)).filter(Boolean);
-      const shortName = (name) => name.replace(/^Deep\s+/i, '').replace(/^Soft\s+/i, '');
-      if (mTrk && ambTrks.length > 0) {
-        return `${mTrk.name} · +${ambTrks.map((t) => shortName(t.name)).join(' +')}`;
-      }
-      if (mTrk) return mTrk.name;
-      if (ambTrks.length > 1) return `${ambTrks[0].name} · +${shortName(ambTrks[1].name)}`;
-      if (ambTrks.length === 1) return ambTrks[0].name;
-    }
-    if (state.activeStream) {
-      return state.activeStream.label || 'Stream';
-    }
-    return 'Sound: Off';
-  }
-
   function updateSoundLabel() {
     const btn = $('timer-btn-sound');
-    const mini = $('timer-mini-player');
     if (!window.FocusAudio || !btn) return;
     const st = FocusAudio.getState();
-    const showMini = st.anyActive || Boolean(state.activeStream);
-
-    if (!showMini) {
-      btn.textContent = 'Sound: Off';
-      btn.classList.add('muted');
-      btn.classList.remove('hidden');
-      if (mini) mini.classList.add('hidden');
-      return;
-    }
-
-    // Replace quiet Sound: Off text with ultra-minimal inline mini-player on the right side
-    btn.classList.add('hidden');
-    if (mini) {
-      mini.classList.remove('hidden');
-      const ppBtn = $('mini-btn-playpause');
-      const titleBtn = $('mini-btn-open');
-      if (ppBtn) {
-        const showPause = st.anyActive && !st.paused;
-        ppBtn.textContent = st.anyRendering ? '·' : (showPause ? '❚❚' : '▶');
-        ppBtn.classList.toggle('hidden', !st.anyActive);
-      }
-      if (titleBtn) {
-        titleBtn.textContent = st.anyRendering ? 'Loading...' : buildMiniPlayerTitle(st);
-      }
-    }
+    const isOn = (st.anyActive && !st.paused) || Boolean(state.activeStream);
+    btn.textContent = `Sound: ${isOn ? 'On' : 'Off'}`;
+    btn.classList.toggle('muted', !isOn);
   }
 
   function renderTimerStatic() {
@@ -835,9 +794,11 @@
       $('timer-d-day').textContent = 'D-?';
     }
 
-    $('timer-mode-stopwatch').classList.toggle('active', state.timerMode === 'stopwatch');
-    $('timer-mode-pomo').classList.toggle('active', state.timerMode === 'pomodoro');
-    $('timer-btn-reset-pomo').classList.toggle('hidden', state.timerMode !== 'pomodoro');
+    const isPomo = state.timerMode === 'pomodoro';
+    $('timer-mode-stopwatch').classList.toggle('active', !isPomo);
+    $('timer-mode-pomo').classList.toggle('active', isPomo);
+    $('timer-btn-reset-pomo').classList.toggle('hidden', !isPomo);
+    $('timer-pomo-sep').classList.toggle('hidden', !isPomo);
 
     const subj = state.subjects.find((s) => s.id === state.settings.activeSubjectId) || state.subjects[0];
     if (subj) {
@@ -1757,8 +1718,7 @@
 
     $('timer-subject-btn').addEventListener('click', openSubjectPicker);
 
-    // Timer embedded mini-player controls (work without leaving Timer)
-    $('mini-btn-open').addEventListener('click', openAudioModal);
+    // Soundscapes popup modal controls (opened by Sound: Off/On button)
     $('audio-btn-close').addEventListener('click', closeAudioModal);
     $('audio-modal-open-tab').addEventListener('click', () => {
       closeAudioModal();
@@ -1769,15 +1729,6 @@
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && isAudioModalOpen()) closeAudioModal();
-    });
-    $('mini-btn-prev').addEventListener('click', () => skipMusicTrack(-1));
-    $('mini-btn-next').addEventListener('click', () => skipMusicTrack(1));
-    $('mini-btn-playpause').addEventListener('click', () => {
-      if (!window.FocusAudio) return;
-      const st = FocusAudio.getState();
-      if (!st.anyActive) return;
-      if (st.paused) FocusAudio.resume();
-      else FocusAudio.pause();
     });
 
     // Dedicated Music tab Now Playing controls

@@ -76,21 +76,12 @@
     </section>
 
     <div class="timer-bottom-bar">
-      <div class="timer-bottom-left">
-        <button class="text-action muted hidden" id="timer-btn-reset-pomo">Reset</button>
-        <button class="text-action muted" id="timer-btn-awake">Awake: Off</button>
-      </div>
+      <button class="text-action muted" id="timer-btn-awake">Awake: Off</button>
       <button class="circle-outline-btn" id="timer-btn-toggle" aria-label="Start or Pause"></button>
       <div class="timer-bottom-right">
+        <button class="text-action muted hidden" id="timer-btn-reset-pomo">Reset</button>
+        <span class="sub-switch-sep hidden" id="timer-pomo-sep">|</span>
         <button class="text-action muted" id="timer-btn-sound">Sound: Off</button>
-        <div class="timer-mini-player hidden" id="timer-mini-player" aria-label="Audio mini player">
-          <div class="timer-mini-controls">
-            <button class="timer-mini-btn" id="mini-btn-prev" aria-label="Previous track">‹</button>
-            <button class="timer-mini-btn timer-mini-play" id="mini-btn-playpause" aria-label="Play or pause">❚❚</button>
-            <button class="timer-mini-btn" id="mini-btn-next" aria-label="Next track">›</button>
-          </div>
-          <button class="timer-mini-title" id="mini-btn-open" title="Open Soundscapes popup">Sound</button>
-        </div>
       </div>
     </div>
   </main>
