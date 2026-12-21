@@ -22,6 +22,7 @@ window.FocusDB = (() => {
     savedMixes: [],
     lastStreamUrl: '',
     soundVolume: 0.45,
+    masterVolume: 1.0,
     musicVolume: 0.48,
     ambienceVolume: 0.36,
     ambienceVolume2: 0.28,

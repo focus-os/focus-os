@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Focus OS v11 — Multi-Instrument Study Audio Loop Generator
-Composes 15 genuinely distinct, seamless 32-48 second stereo MP3 loops across
+Focus OS v12 — Multi-Instrument Study Audio Loop Generator (Ogg Opus)
+Composes 15 genuinely distinct, seamless 32-48 second stereo Opus loops across
 4 genres using MIDI + FluidSynth (General MIDI soundfont) + NumPy/SciPy DSP
-+ ffmpeg loudnorm (72 kbps MP3, < 10 MB total).
++ ffmpeg loudnorm (64 kbps libopus, 48 kHz, <= 50 MB library budget).
 
 Usage:
     python3 scripts/build_audio.py
@@ -28,8 +28,9 @@ from scipy.signal import butter, sosfiltfilt
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "assets" / "audio"
-SAMPLE_RATE = 44100
+SAMPLE_RATE = 48000
 TICKS_PER_BEAT = 480
+MAX_LIBRARY_MB = 50.0
 
 SOUNDFONT_CANDIDATES = [
     "/usr/share/sounds/sf2/FluidR3_GM.sf2",
@@ -1092,18 +1093,21 @@ def render_midi_to_wav(midi_path: Path, wav_path: Path, soundfont: str):
         raise RuntimeError(f"FluidSynth failed:\n{res.stderr}")
 
 
-def encode_mp3_loudnorm(wav_path: Path, mp3_path: Path, bitrate: str = "72k", target_i: float = -16.0):
-    """Normalize loudness and encode crisp gapless stereo MP3."""
+def encode_opus_loudnorm(wav_path: Path, opus_path: Path, bitrate: str = "64k", target_i: float = -16.0):
+    """Normalize loudness and encode crisp seamless stereo Ogg Opus at 48 kHz."""
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", str(wav_path),
         "-af", f"loudnorm=I={target_i}:TP=-1.5:LRA=11",
         "-ar", str(SAMPLE_RATE),
         "-ac", "2",
-        "-codec:a", "libmp3lame",
+        "-c:a", "libopus",
         "-b:a", bitrate,
+        "-vbr", "on",
+        "-compression_level", "10",
+        "-application", "audio",
         "-map_metadata", "-1",
-        str(mp3_path),
+        str(opus_path),
     ]
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
@@ -1135,9 +1139,9 @@ TRACK_SPECS = [
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build Focus OS v11 MP3 study loop library")
+    parser = argparse.ArgumentParser(description="Build Focus OS v12 Opus study loop library")
     parser.add_argument("--only", help="Comma-separated list of track IDs to render")
-    parser.add_argument("--bitrate", default="72k", help="Target MP3 bitrate (default: 72k)")
+    parser.add_argument("--bitrate", default="64k", help="Target Opus bitrate (default: 64k)")
     args = parser.parse_args()
 
     for tool in ("fluidsynth", "ffmpeg"):
@@ -1150,7 +1154,8 @@ def main():
 
     print(f"Soundfont : {soundfont}")
     print(f"Output dir: {OUT_DIR}")
-    print(f"Bitrate   : {args.bitrate}")
+    print(f"Format    : Ogg Opus (libopus @ {SAMPLE_RATE} Hz, {args.bitrate})")
+    print(f"Budget    : <= {MAX_LIBRARY_MB:.0f} MB (100-track ready)")
     print("-" * 64)
 
     total_bytes = 0
@@ -1160,7 +1165,7 @@ def main():
             if only_set and track_id not in only_set:
                 continue
             rng = random.Random(seed)
-            out_mp3 = OUT_DIR / f"{track_id}.mp3"
+            out_opus = OUT_DIR / f"{track_id}.opus"
             wav_raw = tmp_dir / f"{track_id}_raw.wav"
             wav_loop = tmp_dir / f"{track_id}_loop.wav"
 
@@ -1179,16 +1184,18 @@ def main():
 
             write_wav(wav_loop, looped)
             target_i = -17.0 if track_id in ("orbital_drift", "submerged_horizon") else -16.0
-            encode_mp3_loudnorm(wav_loop, out_mp3, bitrate=args.bitrate, target_i=target_i)
-            size_kb = out_mp3.stat().st_size / 1024.0
-            total_bytes += out_mp3.stat().st_size
+            encode_opus_loudnorm(wav_loop, out_opus, bitrate=args.bitrate, target_i=target_i)
+            size_kb = out_opus.stat().st_size / 1024.0
+            total_bytes += out_opus.stat().st_size
             seam_jump = float(np.max(np.abs(looped[0] - looped[-1])))
             print(f"  ✓ {track_id:<20} {loop_sec:5.2f}s  {size_kb:6.1f} KB  seamΔ={seam_jump:.4f}")
 
     print("-" * 64)
-    all_mp3s = sorted(OUT_DIR.glob("*.mp3"))
-    grand_mb = sum(p.stat().st_size for p in all_mp3s) / (1024.0 * 1024.0)
-    print(f"Library total: {len(all_mp3s)} MP3 files, {grand_mb:.2f} MB")
+    all_opus = sorted(OUT_DIR.glob("*.opus"))
+    grand_mb = sum(p.stat().st_size for p in all_opus) / (1024.0 * 1024.0)
+    print(f"Library total: {len(all_opus)} Opus files, {grand_mb:.2f} MB / {MAX_LIBRARY_MB:.0f} MB budget")
+    if grand_mb > MAX_LIBRARY_MB:
+        sys.exit(f"ERROR: Library size {grand_mb:.2f} MB exceeds {MAX_LIBRARY_MB:.0f} MB budget!")
 
 
 if __name__ == "__main__":
