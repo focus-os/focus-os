@@ -333,6 +333,7 @@
     if (viewName === 'music') {
       ensureMusicCatalog();
       renderMusicView();
+      startYtSyncLoop(280);
     }
     if (viewName === 'settings') renderSettings();
     syncYtHostPosition();
@@ -1118,9 +1119,79 @@
 
   // CRITICAL: #yt-persistent-host stays mounted under <body> permanently.
   // We ONLY toggle offscreen vs. positioned over #audio-stream-slot (never reparent, never display:none).
+  let ytSyncRafId = 0;
+  let ytHudTimer = null;
+  let ytSlotObserver = null;
+
+  function hideYtHud() {
+    if (ytHudTimer) {
+      clearTimeout(ytHudTimer);
+      ytHudTimer = null;
+    }
+    const host = $('yt-persistent-host');
+    if (host) host.classList.remove('hud-open');
+  }
+
+  function showYtHudAutoFade() {
+    const host = $('yt-persistent-host');
+    if (!host || host.classList.contains('native-ui')) return;
+    host.classList.add('hud-open');
+    if (ytHudTimer) clearTimeout(ytHudTimer);
+    ytHudTimer = setTimeout(() => {
+      const h = $('yt-persistent-host');
+      if (h) h.classList.remove('hud-open');
+      ytHudTimer = null;
+    }, 3000);
+  }
+
+  function syncYtUiButtons() {
+    if (!window.FocusAudio) return;
+    const st = FocusAudio.getState();
+    const nativeOn = Boolean(st.stream && st.stream.nativeControls);
+    const host = $('yt-persistent-host');
+    if (host) {
+      host.classList.toggle('native-ui', nativeOn);
+      if (nativeOn) hideYtHud();
+    }
+    const headerBtn = $('stream-btn-ytui');
+    if (headerBtn) {
+      headerBtn.classList.toggle('active', nativeOn);
+      headerBtn.textContent = nativeOn ? 'Focus UI' : 'YT UI';
+    }
+    const hudPlay = $('yt-hud-playpause');
+    if (hudPlay && window.FocusIcons) {
+      hudPlay.innerHTML = st.isPlaying ? FocusIcons.UI.pause : FocusIcons.UI.play;
+      hudPlay.setAttribute('aria-label', st.isPlaying ? 'Pause' : 'Play');
+    }
+  }
+
+  function ensureYtSlotObserver() {
+    const slot = $('audio-stream-slot');
+    if (!slot || typeof ResizeObserver === 'undefined' || ytSlotObserver) return;
+    ytSlotObserver = new ResizeObserver(() => syncYtHostPosition());
+    ytSlotObserver.observe(slot);
+  }
+
+  function startYtSyncLoop(durationMs = 280) {
+    if (ytSyncRafId) cancelAnimationFrame(ytSyncRafId);
+    const endAt = performance.now() + durationMs;
+    const tick = () => {
+      syncYtHostPosition();
+      if (performance.now() < endAt) {
+        ytSyncRafId = requestAnimationFrame(tick);
+      } else {
+        ytSyncRafId = 0;
+        syncYtHostPosition();
+      }
+    };
+    ytSyncRafId = requestAnimationFrame(tick);
+  }
+
   function syncYtHostPosition() {
     const host = $('yt-persistent-host');
     if (!host || !window.FocusAudio) return;
+    syncYtUiButtons();
+
     const st = FocusAudio.getState();
     const inMusicSurface = (state.view === 'music' || isAudioModalOpen());
     const inStreamTab = inMusicSurface && state.audioGenre === 'stream' && !(state.musicQuery || '').trim();
@@ -1136,12 +1207,15 @@
       host.style.top = '0px';
       host.style.width = '1px';
       host.style.height = '1px';
+      host.style.opacity = '';
+      host.style.pointerEvents = '';
       host.style.clipPath = '';
       host.style.zIndex = '-1';
       host.setAttribute('aria-hidden', 'true');
       return;
     }
 
+    ensureYtSlotObserver();
     const r = slot.getBoundingClientRect();
     let clipTop = Math.max(0, r.top);
     let clipBottom = Math.min(window.innerHeight, r.bottom);
@@ -1174,22 +1248,26 @@
       host.style.top = '0px';
       host.style.width = '1px';
       host.style.height = '1px';
+      host.style.opacity = '0.001';
+      host.style.pointerEvents = 'none';
       host.style.clipPath = '';
       host.style.zIndex = '-1';
       host.setAttribute('aria-hidden', 'true');
       return;
     }
 
-    const insetTop = Math.max(0, Math.round(clipTop - r.top));
-    const insetRight = Math.max(0, Math.round(r.right - clipRight));
-    const insetBottom = Math.max(0, Math.round(r.bottom - clipBottom));
-    const insetLeft = Math.max(0, Math.round(clipLeft - r.left));
+    const insetTop = Math.max(0, clipTop - r.top);
+    const insetRight = Math.max(0, r.right - clipRight);
+    const insetBottom = Math.max(0, r.bottom - clipBottom);
+    const insetLeft = Math.max(0, clipLeft - r.left);
 
     host.classList.add('visible');
-    host.style.left = `${Math.round(r.left)}px`;
-    host.style.top = `${Math.round(r.top)}px`;
-    host.style.width = `${Math.round(r.width)}px`;
-    host.style.height = `${Math.round(r.height)}px`;
+    host.style.left = `${r.left}px`;
+    host.style.top = `${r.top}px`;
+    host.style.width = `${r.width}px`;
+    host.style.height = `${r.height}px`;
+    host.style.opacity = '1';
+    host.style.pointerEvents = 'auto';
     host.style.clipPath = `inset(${insetTop}px ${insetRight}px ${insetBottom}px ${insetLeft}px)`;
     host.style.zIndex = isAudioModalOpen() ? '160' : '25';
     host.setAttribute('aria-hidden', 'false');
@@ -2459,11 +2537,11 @@
       }
     });
 
-    // Keep persistent YT host aligned with #audio-stream-slot on resize/scroll
+    // Keep persistent YT host aligned with #audio-stream-slot on resize, scroll, and tab animation end
     window.addEventListener('resize', syncYtHostPosition);
-    document.addEventListener('scroll', () => {
-      if (state.view === 'music' || isAudioModalOpen()) syncYtHostPosition();
-    }, true);
+    document.addEventListener('scroll', syncYtHostPosition, { capture: true, passive: true });
+    $('view-music').addEventListener('animationend', syncYtHostPosition);
+    ensureYtSlotObserver();
 
     // Dedicated Music tab Now Playing controls
     $('music-btn-prev').addEventListener('click', () => skipMusicTrack(-1));
@@ -2532,6 +2610,7 @@
         refreshLocalTracksMeta().then(() => renderMusicView());
       }
       renderMusicView();
+      if (state.audioGenre === 'stream') startYtSyncLoop(280);
     });
 
     $('music-builtin-subfilters').addEventListener('click', (e) => {
@@ -2814,6 +2893,52 @@
     });
 
     // Chapters buttons & clickable rows
+    // Chapters & YT UI / tap-shield HUD buttons
+    const handleToggleYtUi = async () => {
+      if (!window.FocusAudio || !FocusAudio.toggleYtControls) return;
+      await FocusAudio.toggleYtControls();
+      syncYtUiButtons();
+      syncYtHostPosition();
+    };
+    $('stream-btn-ytui').addEventListener('click', handleToggleYtUi);
+    $('yt-hud-ytui').addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleToggleYtUi();
+    });
+    $('yt-tap-shield').addEventListener('click', () => {
+      const host = $('yt-persistent-host');
+      if (!host || host.classList.contains('native-ui')) return;
+      if (host.classList.contains('hud-open')) hideYtHud();
+      else showYtHudAutoFade();
+    });
+    $('yt-overlay-hud').addEventListener('click', (e) => {
+      if (e.target === $('yt-overlay-hud')) hideYtHud();
+    });
+    $('yt-hud-playpause').addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!window.FocusAudio) return;
+      const st = FocusAudio.getState();
+      if (st.stream.active && (st.stream.playerState === 1 || st.stream.loading) && !st.paused) {
+        FocusAudio.pauseStream();
+      } else {
+        FocusAudio.resumeStream();
+      }
+      showYtHudAutoFade();
+    });
+    $('yt-hud-fullscreen').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const host = $('yt-persistent-host');
+      if (!host) return;
+      try {
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        } else if (host.requestFullscreen) {
+          host.requestFullscreen().catch(() => {});
+        }
+      } catch (_) {}
+      showYtHudAutoFade();
+    });
+
     $('stream-btn-chapters').addEventListener('click', () => {
       const st = FocusAudio.getState();
       if (st.stream.active && st.stream.videoId) {

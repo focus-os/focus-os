@@ -1,18 +1,18 @@
-const CACHE_NAME = 'focus-os-v15';
+const CACHE_NAME = 'focus-os-v16';
 const AUDIO_CACHE_NAME = 'focus-os-audio-v1';
 
 // Core app shell only — .opus audio tracks & tracks.json stay out of initial precache
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=15',
-  './icons.js?v=15',
-  './db.js?v=15',
-  './audio.js?v=15',
-  './stats-day.js?v=15',
-  './stats-macro.js?v=15',
-  './stats-extra.js?v=15',
-  './app.js?v=15',
+  './styles.css?v=16',
+  './icons.js?v=16',
+  './db.js?v=16',
+  './audio.js?v=16',
+  './stats-day.js?v=16',
+  './stats-macro.js?v=16',
+  './stats-extra.js?v=16',
+  './app.js?v=16',
   './studycon-knight.webp?v=8',
   './studycon-general.webp?v=8',
   './studycon-hamster-white.webp?v=8',

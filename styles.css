@@ -2573,21 +2573,28 @@ body.zen-mode #view-timer {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 2px 0 6px;
+  gap: 12px;
+  padding: 6px 2px 12px;
+}
+
+.audio-stream-panel > * {
+  flex-shrink: 0;
 }
 
 .audio-stream-input-row {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 36px;
+  padding: 2px 0;
 }
 
 .audio-stream-input {
   flex: 1;
   min-width: 0;
   font-size: 12.5px;
-  padding: 6px 0;
+  line-height: 1.4;
+  padding: 7px 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -2597,7 +2604,7 @@ body.zen-mode #view-timer {
 
 .audio-stream-error {
   color: var(--danger);
-  margin-top: -4px;
+  margin-top: -6px;
 }
 
 .audio-stream-frame-wrap {
@@ -2611,7 +2618,8 @@ body.zen-mode #view-timer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   padding: 0 2px 6px;
 }
 
@@ -3392,12 +3400,84 @@ body.zen-mode #view-timer .timer-bottom-right {
 }
 
 .stream-pl-section {
-  border-top: 1px solid var(--line-subtle);
-  margin-top: 8px;
-  padding-top: 10px;
+  border-top: none;
+  border-bottom: 1px solid var(--line-subtle);
+  margin-top: 0;
+  padding: 2px 0 8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.stream-rec-head {
+  padding-top: 4px;
+}
+
+/* ========== V16: TAP SHIELD & AUTO-FADING FOCUS OS VIDEO OVERLAY ========== */
+.yt-tap-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: transparent;
+  cursor: pointer;
+}
+
+.yt-persistent-host.native-ui .yt-tap-shield {
+  display: none;
+  pointer-events: none;
+}
+
+.yt-overlay-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.36);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.yt-persistent-host.hud-open:not(.native-ui) .yt-overlay-hud {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.yt-hud-playpause {
+  width: 48px;
+  height: 48px;
+  background: rgba(0, 0, 0, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  color: #FFFFFF;
+}
+
+.yt-hud-bottom-right {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.yt-hud-btn {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #FFFFFF;
+  background: rgba(0, 0, 0, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  border-radius: var(--radius);
+  padding: 3px 8px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.yt-hud-btn:hover {
+  border-color: #FFFFFF;
 }
 
 .stream-pl-items {

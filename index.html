@@ -9,7 +9,7 @@
   <title>Focus OS</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=15" />
+  <link rel="stylesheet" href="./styles.css?v=16" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -238,17 +238,38 @@
 
         <!-- OPT-IN STREAM TAB PANEL (MOUNTS PERSISTENT #yt-persistent-host OVER #audio-stream-slot) -->
         <div class="audio-stream-panel music-stream-panel hidden" id="audio-stream-panel">
+          <!-- 1. URL INPUT BAR -->
           <div class="audio-stream-input-row">
-            <input type="url" class="embedded-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube / YouTube Music URL" autocomplete="off" spellcheck="false" />
+            <input type="url" class="embedded-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube URL..." autocomplete="off" spellcheck="false" />
             <button class="hairline-btn" id="audio-stream-load">Load</button>
           </div>
           <div class="audio-stream-error muted-xs hidden" id="audio-stream-error"></div>
 
+          <!-- 2. STREAM PLAYLISTS -->
+          <div class="stream-pl-section">
+            <div class="audio-stream-presets-head">
+              <span class="audio-stream-presets-label">STREAM PLAYLISTS</span>
+              <button class="playlist-tab-add" id="stream-pl-add-btn">+ Playlist</button>
+            </div>
+            <div class="playlist-tabs-bar hidden" id="stream-playlist-tabs"></div>
+            <div class="playlist-manage-bar hidden" id="stream-playlist-manage">
+              <span class="muted-xs" id="stream-playlist-label">Playlist</span>
+              <div class="row-actions">
+                <button class="audio-mini-ctrl hidden" id="stream-pl-add-current">+ Current</button>
+                <button class="text-action muted" id="stream-pl-rename">Rename</button>
+                <button class="text-action danger" id="stream-pl-delete">Delete ×</button>
+              </div>
+            </div>
+            <div class="stream-pl-items" id="stream-pl-items"></div>
+          </div>
+
+          <!-- 3. ACTIVE VIDEO PLAYER (HEADER + 16:9 SLOT + SEEK SLIDER + CHAPTERS) -->
           <div class="audio-stream-frame-wrap hidden" id="audio-stream-frame-wrap">
             <div class="audio-stream-active-bar">
               <span class="audio-mix-label" id="audio-stream-active-label">Stream active</span>
               <div class="audio-stream-active-actions">
                 <button class="audio-mini-ctrl hidden" id="stream-btn-chapters">+ Chapters</button>
+                <button class="audio-mini-ctrl" id="stream-btn-ytui" title="Toggle native YouTube controls">YT UI</button>
                 <a class="hairline-btn hidden" id="audio-stream-open-ext" href="#" target="_blank" rel="noopener noreferrer">Open</a>
                 <button class="text-action muted" id="audio-stream-stop">Stop</button>
               </div>
@@ -280,29 +301,12 @@
             </div>
           </div>
 
-          <div class="audio-stream-presets-head">
+          <!-- 4. RECOMMENDED STREAMS -->
+          <div class="audio-stream-presets-head stream-rec-head">
             <span class="audio-stream-presets-label">RECOMMENDED STREAMS</span>
             <button class="text-action muted hidden" id="stream-restore-presets">Restore defaults</button>
           </div>
           <div class="audio-stream-presets" id="audio-stream-presets"></div>
-
-          <!-- Custom Stream Playlists -->
-          <div class="stream-pl-section">
-            <div class="audio-stream-presets-head">
-              <span class="audio-stream-presets-label">STREAM PLAYLISTS</span>
-              <button class="playlist-tab-add" id="stream-pl-add-btn">+ Playlist</button>
-            </div>
-            <div class="playlist-tabs-bar hidden" id="stream-playlist-tabs"></div>
-            <div class="playlist-manage-bar hidden" id="stream-playlist-manage">
-              <span class="muted-xs" id="stream-playlist-label">Playlist</span>
-              <div class="row-actions">
-                <button class="audio-mini-ctrl hidden" id="stream-pl-add-current">+ Current</button>
-                <button class="text-action muted" id="stream-pl-rename">Rename</button>
-                <button class="text-action danger" id="stream-pl-delete">Delete ×</button>
-              </div>
-            </div>
-            <div class="stream-pl-items" id="stream-pl-items"></div>
-          </div>
 
           <div class="muted-xs audio-stream-note">Nature &amp; Noise layers keep playing underneath.</div>
         </div>
@@ -428,7 +432,7 @@
 
       <div class="settings-row">
         <div class="settings-row-info">
-          <div class="settings-key">App cache (v15)</div>
+          <div class="settings-key">App cache (v16)</div>
           <div class="settings-sub">Reload latest files without touching your study data</div>
         </div>
         <button class="text-action" id="btn-force-refresh">Force Refresh</button>
@@ -712,14 +716,22 @@
   <!-- PERSISTENT YOUTUBE PLAYER HOST: Never reparented, never destroyed, never display:none -->
   <div id="yt-persistent-host" class="yt-persistent-host" aria-hidden="true">
     <div id="yt-player-mount"></div>
+    <div id="yt-tap-shield" class="yt-tap-shield" aria-label="Toggle video controls overlay"></div>
+    <div id="yt-overlay-hud" class="yt-overlay-hud">
+      <button class="yt-hud-playpause circle-outline-btn" id="yt-hud-playpause" aria-label="Play or Pause"></button>
+      <div class="yt-hud-bottom-right">
+        <button class="yt-hud-btn" id="yt-hud-ytui">YT UI</button>
+        <button class="yt-hud-btn" id="yt-hud-fullscreen">Fullscreen</button>
+      </div>
+    </div>
   </div>
 
-  <script src="./icons.js?v=15"></script>
-  <script src="./db.js?v=15"></script>
-  <script src="./audio.js?v=15"></script>
-  <script src="./stats-day.js?v=15"></script>
-  <script src="./stats-macro.js?v=15"></script>
-  <script src="./stats-extra.js?v=15"></script>
-  <script src="./app.js?v=15"></script>
+  <script src="./icons.js?v=16"></script>
+  <script src="./db.js?v=16"></script>
+  <script src="./audio.js?v=16"></script>
+  <script src="./stats-day.js?v=16"></script>
+  <script src="./stats-macro.js?v=16"></script>
+  <script src="./stats-extra.js?v=16"></script>
+  <script src="./app.js?v=16"></script>
 </body>
 </html>

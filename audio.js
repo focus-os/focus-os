@@ -130,6 +130,9 @@ window.FocusAudio = (() => {
   let ytReady = false;
   let ytPollTimer = null;
   let ytPendingLoad = null;
+  let ytControlsEnabled = false; // Default controls: 0 so YouTube red scrubber never pops up
+  let ytPendingStartSec = 0;
+  let ytPendingAutoPlay = true;
   const ytState = {
     active: false,
     videoId: null,
@@ -143,6 +146,7 @@ window.FocusAudio = (() => {
     duration: 0,
     volume: 75,
     muted: false,
+    nativeControls: false,
     loading: false,
     error: ''
   };
@@ -686,13 +690,21 @@ window.FocusAudio = (() => {
       ytState.loading = true;
       ytState.error = '';
       applyYtVolume();
+      const startSec = Math.max(0, Number(info.startSeconds || ytPendingStartSec || 0));
+      const shouldPlay = info.autoPlay !== false && ytPendingAutoPlay !== false;
       if (info.videoId) {
-        ytPlayer.loadVideoById({ videoId: info.videoId, startSeconds: 0 });
+        if (shouldPlay && ytPlayer.loadVideoById) {
+          ytPlayer.loadVideoById({ videoId: info.videoId, startSeconds: startSec });
+        } else if (!shouldPlay && ytPlayer.cueVideoById) {
+          ytPlayer.cueVideoById({ videoId: info.videoId, startSeconds: startSec });
+        }
       } else if (info.playlistId) {
         ytPlayer.loadPlaylist({ list: info.playlistId, listType: 'playlist', index: 0 });
       } else if (info.channelId) {
         ytPlayer.loadPlaylist({ list: info.channelId, listType: 'user_uploads' });
       }
+      ytPendingStartSec = 0;
+      ytPendingAutoPlay = true;
       startStreamPoll();
       notify();
     } catch (_) {
@@ -702,10 +714,12 @@ window.FocusAudio = (() => {
     }
   }
 
-  async function ensureYtPlayer(initialInfo) {
+  async function ensureYtPlayer(initialInfo, startSeconds = 0, autoPlay = true) {
     if (ytPlayer && ytReady) return ytPlayer;
     if (ytPlayer && !ytReady) {
       ytPendingLoad = initialInfo || ytPendingLoad;
+      ytPendingStartSec = startSeconds;
+      ytPendingAutoPlay = autoPlay;
       return ytPlayer;
     }
 
@@ -713,21 +727,26 @@ window.FocusAudio = (() => {
     if (!mount) throw new Error('Missing #yt-player-mount');
 
     ytPendingLoad = initialInfo || null;
+    ytPendingStartSec = Math.max(0, Number(startSeconds) || 0);
+    ytPendingAutoPlay = Boolean(autoPlay);
     await loadYouTubeApi();
     if (ytPlayer) return ytPlayer;
 
     const pVars = {
+      controls: ytControlsEnabled ? 1 : 0,
+      fs: 0,
+      disablekb: 1,
+      iv_load_policy: 3,
+      rel: 0,
       playsinline: 1,
       enablejsapi: 1,
-      rel: 0,
-      modestbranding: 1,
-      autoplay: 1
+      autoplay: autoPlay ? 1 : 0
     };
+    if (ytPendingStartSec > 0) {
+      pVars.start = Math.floor(ytPendingStartSec);
+    }
     if (window.location && /^https?:/.test(window.location.origin || '')) {
       pVars.origin = window.location.origin;
-    }
-    if (initialInfo && initialInfo.videoId) {
-      // Initial video passed cleanly when player first mounts
     }
 
     ytPlayer = new window.YT.Player('yt-player-mount', {
@@ -743,13 +762,20 @@ window.FocusAudio = (() => {
           applyYtVolume();
           if (ytPendingLoad && ytState.active) {
             const pending = ytPendingLoad;
+            const pStart = ytPendingStartSec;
+            const pPlay = ytPendingAutoPlay;
             ytPendingLoad = null;
-            // Avoid double-loading the video already supplied to constructor if matching
+            ytPendingStartSec = 0;
+            ytPendingAutoPlay = true;
             if (initialInfo && pending.videoId && pending.videoId === initialInfo.videoId && !pending.playlistId) {
-              try { ytPlayer.playVideo(); } catch (_) {}
+              try {
+                if (pStart > 0 && ytPlayer.seekTo) ytPlayer.seekTo(pStart, true);
+                if (pPlay && ytPlayer.playVideo) ytPlayer.playVideo();
+                else if (!pPlay && ytPlayer.pauseVideo) ytPlayer.pauseVideo();
+              } catch (_) {}
               startStreamPoll();
             } else {
-              executeYtLoad(pending);
+              executeYtLoad({ ...pending, startSeconds: pStart, autoPlay: pPlay });
             }
           }
           notify();
@@ -801,6 +827,74 @@ window.FocusAudio = (() => {
       }
     });
     return ytPlayer;
+  }
+
+  async function setYtControlsEnabled(enabled) {
+    const next = Boolean(enabled);
+    if (ytControlsEnabled === next) return ytControlsEnabled;
+    ytControlsEnabled = next;
+    ytState.nativeControls = next;
+
+    if (!ytPlayer) {
+      notify();
+      return ytControlsEnabled;
+    }
+
+    let resumeSec = Number(ytState.currentTime) || 0;
+    const wasActive = Boolean(ytState.active && primarySource === 'stream');
+    const wasPlaying = wasActive && !paused && (ytState.playerState === 1 || ytState.playerState === 3);
+    try {
+      if (ytPlayer.getCurrentTime) {
+        const cur = Number(ytPlayer.getCurrentTime());
+        if (Number.isFinite(cur) && cur >= 0) resumeSec = cur;
+      }
+    } catch (_) {}
+    ytState.currentTime = resumeSec;
+
+    const info = wasActive ? {
+      videoId: ytState.videoId,
+      playlistId: ytState.playlistId,
+      channelId: ytState.channelId,
+      title: ytState.title,
+      url: ytState.url,
+      isLive: ytState.isLive
+    } : null;
+
+    stopStreamPoll();
+    try {
+      if (ytPlayer.destroy) ytPlayer.destroy();
+    } catch (_) {}
+    ytPlayer = null;
+    ytReady = false;
+
+    const host = document.getElementById('yt-persistent-host');
+    if (host && !document.getElementById('yt-player-mount')) {
+      const mount = document.createElement('div');
+      mount.id = 'yt-player-mount';
+      host.insertBefore(mount, host.firstChild);
+    }
+
+    notify();
+    if (info) {
+      ytState.loading = true;
+      notify();
+      try {
+        await ensureYtPlayer(info, resumeSec, wasPlaying);
+      } catch (_) {
+        ytState.loading = false;
+        ytState.error = 'Could not switch YouTube UI';
+        notify();
+      }
+    }
+    return ytControlsEnabled;
+  }
+
+  function toggleYtControls() {
+    return setYtControlsEnabled(!ytControlsEnabled);
+  }
+
+  function isYtControlsEnabled() {
+    return ytControlsEnabled;
   }
 
   // ---------- SMART OFFLINE CACHE (focus-os-audio-v1) ----------
@@ -2018,6 +2112,7 @@ window.FocusAudio = (() => {
         duration: ytState.duration,
         volume: ytState.volume,
         muted: ytState.muted,
+        nativeControls: ytState.nativeControls,
         loading: ytState.loading,
         error: ytState.error
       },
@@ -2080,6 +2175,9 @@ window.FocusAudio = (() => {
     seekStream,
     setStreamVolume,
     toggleStreamMute,
+    setYtControlsEnabled,
+    toggleYtControls,
+    isYtControlsEnabled,
     getStreamProgress,
     toggleTrack,
     applyMix,
