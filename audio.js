@@ -83,13 +83,40 @@ window.FocusAudio = (() => {
   const cachedIds = new Set();
   const cachingIds = new Set();
 
+  const AUDIO_SESSION_KEY = 'focus_os_audio_session';
+  const LONG_PAUSE_RELOAD_MS = 60 * 1000;
+
   let artworkPngUrl = null;
   let paused = false;
+  let pausedAt = 0;
   let masterVolume = 1.0;
   let lastError = '';
   let listeners = [];
   let progressListeners = [];
   let onSkipCb = null;
+
+  function persistAudioSession() {
+    try {
+      const payload = {
+        paused,
+        pausedAt,
+        musicId: layers.music.trackId,
+        amb1Id: layers.amb1.trackId,
+        amb2Id: layers.amb2.trackId,
+        times: {
+          music: layers.music.savedTime || 0,
+          amb1: layers.amb1.savedTime || 0,
+          amb2: layers.amb2.savedTime || 0
+        },
+        savedAt: Date.now()
+      };
+      if (!payload.musicId && !payload.amb1Id && !payload.amb2Id) {
+        localStorage.removeItem(AUDIO_SESSION_KEY);
+      } else {
+        localStorage.setItem(AUDIO_SESSION_KEY, JSON.stringify(payload));
+      }
+    } catch (_) {}
+  }
 
   function emitProgress() {
     const p = getProgress();
@@ -117,19 +144,28 @@ window.FocusAudio = (() => {
     }
     a.addEventListener('play', () => {
       if (layers[slotName].trackId && !layers[slotName].rendering) {
+        layers[slotName].needsReload = false;
         syncMediaSession();
         emitProgress();
       }
     });
     a.addEventListener('pause', () => {
-      if (layers[slotName].trackId && !layers[slotName].rendering) {
+      const L = layers[slotName];
+      if (L.trackId && !L.rendering) {
+        if (Number.isFinite(a.currentTime) && a.currentTime > 0) {
+          L.savedTime = a.currentTime;
+        }
         syncMediaSession();
         emitProgress();
       }
     });
     a.addEventListener('timeupdate', () => {
+      const L = layers[slotName];
+      if (L.trackId && !L.rendering && Number.isFinite(a.currentTime) && a.currentTime >= 0) {
+        L.savedTime = a.currentTime;
+      }
       const primarySlot = layers.music.trackId ? 'music' : (layers.amb1.trackId ? 'amb1' : 'amb2');
-      if (slotName === primarySlot && layers[slotName].trackId && !layers[slotName].rendering) {
+      if (slotName === primarySlot && L.trackId && !L.rendering) {
         emitProgress();
       }
     });
@@ -137,6 +173,18 @@ window.FocusAudio = (() => {
       if (layers[slotName].trackId && Number.isFinite(a.duration) && a.duration > 0) {
         layers[slotName].loopSec = a.duration;
         emitProgress();
+      }
+    });
+    a.addEventListener('error', () => {
+      const L = layers[slotName];
+      if (L && L.trackId && !L.rendering) {
+        L.needsReload = true;
+      }
+    });
+    a.addEventListener('emptied', () => {
+      const L = layers[slotName];
+      if (L && L.trackId && !L.rendering && !a.src) {
+        L.needsReload = true;
       }
     });
     return a;
@@ -150,6 +198,8 @@ window.FocusAudio = (() => {
       isTempObjectUrl: false,
       loopSec: 36,
       volume: 0.48,
+      savedTime: 0,
+      needsReload: false,
       rendering: false,
       reqToken: 0
     },
@@ -160,6 +210,8 @@ window.FocusAudio = (() => {
       isTempObjectUrl: false,
       loopSec: 16,
       volume: 0.36,
+      savedTime: 0,
+      needsReload: false,
       rendering: false,
       reqToken: 0
     },
@@ -170,6 +222,8 @@ window.FocusAudio = (() => {
       isTempObjectUrl: false,
       loopSec: 16,
       volume: 0.28,
+      savedTime: 0,
+      needsReload: false,
       rendering: false,
       reqToken: 0
     }
@@ -712,6 +766,8 @@ window.FocusAudio = (() => {
     L.rendering = false;
     L.trackId = null;
     L.loopSec = 0;
+    L.savedTime = 0;
+    L.needsReload = false;
     try { L.el.pause(); } catch (_) {}
     L.el.removeAttribute('src');
     try { L.el.load(); } catch (_) {}
@@ -742,6 +798,8 @@ window.FocusAudio = (() => {
     L.srcUrl = url;
     L.isTempObjectUrl = isTemp;
     L.loopSec = loopSec;
+    L.savedTime = 0;
+    L.needsReload = false;
     L.rendering = false;
 
     try { L.el.pause(); } catch (_) {}
@@ -921,41 +979,203 @@ window.FocusAudio = (() => {
 
   function pause() {
     paused = true;
+    pausedAt = Date.now();
     ['music', 'amb1', 'amb2'].forEach((k) => {
-      if (layers[k].trackId) {
-        try { layers[k].el.pause(); } catch (_) {}
+      const L = layers[k];
+      if (L.trackId) {
+        if (Number.isFinite(L.el.currentTime) && L.el.currentTime >= 0) {
+          L.savedTime = L.el.currentTime;
+        }
+        try { L.el.pause(); } catch (_) {}
       }
     });
+    persistAudioSession();
     syncMediaSession();
     notify();
   }
 
-  function resume() {
-    paused = false;
-    lastError = '';
-    ['music', 'amb1', 'amb2'].forEach((k) => {
-      const L = layers[k];
-      if (L.trackId && L.srcUrl) {
-        L.el.muted = false;
-        applyEffectiveVolume(L);
-        L.el.play().then(() => {
-          syncMediaSession();
-          notify();
-        }).catch(() => {
-          paused = true;
-          lastError = 'Tap Resume to start audio';
-          notify();
-        });
+  async function reloadAndPlaySlot(slotName, allowRetry = true) {
+    const L = layers[slotName];
+    const trk = L.trackId ? getTrack(L.trackId) : null;
+    if (!trk) return false;
+    const token = ++L.reqToken;
+    const resumeTime = Math.max(0, L.savedTime || L.el.currentTime || 0);
+    L.rendering = true;
+    L.needsReload = false;
+    notify();
+
+    try {
+      let url = '';
+      let isTemp = false;
+      let loopSec = L.loopSec || (trk.layer === 'music' ? 38 : 18);
+
+      if (trk.layer === 'music') {
+        const resolved = await resolveMusicPlayableUrl(trk);
+        url = resolved.url;
+        isTemp = resolved.isTemp;
+      } else {
+        // Re-use cached WAV blob first; if retry requested, regenerate fresh blob
+        let cached = allowRetry ? ambBlobCache.get(trk.id) : null;
+        if (!cached) {
+          cached = await renderAmbienceLayer(trk.id);
+          ambBlobCache.set(trk.id, cached);
+        }
+        url = cached.url;
+        isTemp = false;
+        loopSec = cached.loopSec;
       }
-    });
+
+      if (token !== L.reqToken || paused) {
+        if (isTemp && url) {
+          try { URL.revokeObjectURL(url); } catch (_) {}
+        }
+        L.rendering = false;
+        return false;
+      }
+
+      releaseLayerUrl(L);
+      L.srcUrl = url;
+      L.isTempObjectUrl = isTemp;
+      L.loopSec = loopSec;
+      L.el.src = url;
+      L.el.loop = true;
+      L.el.muted = false;
+      applyEffectiveVolume(L);
+      L.el.load();
+
+      await waitForAudioReady(L.el);
+      if (token !== L.reqToken || paused) {
+        L.rendering = false;
+        return false;
+      }
+
+      // Restore exact paused timestamp safely
+      if (resumeTime > 0 && Number.isFinite(L.el.duration) && L.el.duration > 0.5) {
+        try {
+          L.el.currentTime = resumeTime % L.el.duration;
+        } catch (_) {}
+      }
+
+      L.rendering = false;
+      await L.el.play();
+      L.needsReload = false;
+      return true;
+    } catch (_) {
+      L.rendering = false;
+      if (token === L.reqToken && allowRetry && !paused) {
+        // Force one clean fresh rebuild/fetch retry (e.g. evicted blob URL on Android)
+        if (trk.layer !== 'music') ambBlobCache.delete(trk.id);
+        return reloadAndPlaySlot(slotName, false);
+      }
+      return false;
+    }
+  }
+
+  async function resume() {
+    const activeSlots = ['music', 'amb1', 'amb2'].filter((k) => Boolean(layers[k].trackId));
+    if (activeSlots.length === 0) return;
+
+    const pauseDurationMs = pausedAt > 0 ? (Date.now() - pausedAt) : 0;
+    const isLongPause = pauseDurationMs >= LONG_PAUSE_RELOAD_MS;
+
+    paused = false;
+    pausedAt = 0;
+    lastError = '';
     syncMediaSession();
     notify();
+
+    // Fast path: attempt synchronous gesture-bound play() when buffer is still warm & healthy
+    const recoverySlots = [];
+    const playPromises = [];
+
+    for (const k of activeSlots) {
+      const L = layers[k];
+      const stale = isLongPause
+        || L.needsReload
+        || !L.srcUrl
+        || !L.el.currentSrc
+        || Boolean(L.el.error)
+        || L.el.readyState < 2;
+
+      if (stale) {
+        recoverySlots.push(k);
+        continue;
+      }
+
+      L.el.muted = false;
+      applyEffectiveVolume(L);
+      try {
+        const p = L.el.play();
+        if (p && p.catch) {
+          playPromises.push(p.catch(async () => {
+            const ok = await reloadAndPlaySlot(k, true);
+            if (!ok) {
+              paused = true;
+              pausedAt = Date.now();
+              lastError = 'Tap Play to resume';
+            }
+          }));
+        }
+      } catch (_) {
+        recoverySlots.push(k);
+      }
+    }
+
+    if (recoverySlots.length > 0) {
+      const results = await Promise.all(recoverySlots.map((k) => reloadAndPlaySlot(k, true)));
+      if (results.some((ok) => !ok) && !activeSlots.some((k) => !layers[k].el.paused)) {
+        paused = true;
+        pausedAt = Date.now();
+        lastError = 'Tap Play to resume';
+      }
+    }
+
+    if (playPromises.length > 0) {
+      await Promise.all(playPromises);
+    }
+
+    persistAudioSession();
+    syncMediaSession();
+    emitProgress();
+    notify();
+  }
+
+  // Keep MediaSession truthful & auto-recover silent OS drops when returning to foreground
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        ['music', 'amb1', 'amb2'].forEach((k) => {
+          const L = layers[k];
+          if (L.trackId && Number.isFinite(L.el.currentTime) && L.el.currentTime >= 0) {
+            L.savedTime = L.el.currentTime;
+          }
+        });
+        persistAudioSession();
+        return;
+      }
+      if (document.visibilityState === 'visible') {
+        const anyDead = ['music', 'amb1', 'amb2'].some((k) => {
+          const L = layers[k];
+          return L.trackId && !L.rendering && (L.needsReload || Boolean(L.el.error) || (L.el.readyState < 2 && L.srcUrl));
+        });
+        if (!paused && anyDead) {
+          resume();
+        } else {
+          syncMediaSession();
+          emitProgress();
+        }
+      }
+    });
   }
 
   function stopLayer(slotName) {
     clearLayer(slotName);
     lastError = '';
-    if (!anyTrackSelected()) paused = false;
+    if (!anyTrackSelected()) {
+      paused = false;
+      pausedAt = 0;
+    }
+    persistAudioSession();
     syncMediaSession();
     emitProgress();
     notify();
@@ -966,7 +1186,9 @@ window.FocusAudio = (() => {
     clearLayer('amb1');
     clearLayer('amb2');
     paused = false;
+    pausedAt = 0;
     lastError = '';
+    persistAudioSession();
     syncMediaSession();
     emitProgress();
     notify();

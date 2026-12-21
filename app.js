@@ -94,12 +94,12 @@
       FocusAudio.setLayerVolume('amb2', a2Vol);
       FocusAudio.onChange(() => {
         updateSoundLabel();
-        if (state.view === 'music') {
+        if (state.view === 'music' || isAudioModalOpen()) {
           renderMusicView();
         }
       });
       FocusAudio.onProgress((p) => {
-        if (state.view === 'music') {
+        if (state.view === 'music' || isAudioModalOpen()) {
           updateMusicProgress(p);
         }
       });
@@ -225,6 +225,7 @@
       : null;
 
     if (viewName !== 'settings') state.prevView = viewName;
+    if (isAudioModalOpen()) closeAudioModal();
     state.view = viewName;
 
     document.querySelectorAll('.view').forEach((el) => {
@@ -790,7 +791,6 @@
 
   function updateSoundLabel() {
     const btn = $('timer-btn-sound');
-    const sep = $('timer-sound-sep');
     const mini = $('timer-mini-player');
     if (!window.FocusAudio || !btn) return;
     const st = FocusAudio.getState();
@@ -800,14 +800,12 @@
       btn.textContent = 'Sound: Off';
       btn.classList.add('muted');
       btn.classList.remove('hidden');
-      if (sep) sep.classList.remove('hidden');
       if (mini) mini.classList.add('hidden');
       return;
     }
 
-    // Replace quiet Sound: Off text with ultra-minimal inline mini-player
+    // Replace quiet Sound: Off text with ultra-minimal inline mini-player on the right side
     btn.classList.add('hidden');
-    if (sep) sep.classList.add('hidden');
     if (mini) {
       mini.classList.remove('hidden');
       const ppBtn = $('mini-btn-playpause');
@@ -1041,7 +1039,33 @@
     $('modal-trim').classList.remove('hidden');
   }
 
-  // ---------- DEDICATED MUSIC VIEW (v12 3-LAYER MIXER + STREAM) ----------
+  // ---------- SOUNDSCAPES POPUP MODAL + DEDICATED MUSIC VIEW (v13 SHARED ROOT) ----------
+  function isAudioModalOpen() {
+    const modal = $('modal-audio');
+    return Boolean(modal && !modal.classList.contains('hidden'));
+  }
+
+  function openAudioModal() {
+    const modal = $('modal-audio');
+    const body = $('audio-modal-body');
+    const root = $('music-layout-root');
+    if (!modal || !body || !root) return;
+    if (root.parentElement !== body) body.appendChild(root);
+    if (window.FocusAudio && FocusAudio.refreshCacheStatus) FocusAudio.refreshCacheStatus();
+    renderMusicView();
+    modal.classList.remove('hidden');
+  }
+
+  function closeAudioModal() {
+    const modal = $('modal-audio');
+    const viewMusic = $('view-music');
+    const root = $('music-layout-root');
+    if (modal) modal.classList.add('hidden');
+    if (root && viewMusic && root.parentElement !== viewMusic) {
+      viewMusic.appendChild(root);
+    }
+  }
+
   function skipMusicTrack(delta) {
     if (!window.FocusAudio) return;
     const favs = state.settings.favoriteSounds || [];
@@ -1707,7 +1731,7 @@
       else startSession(false);
     });
     $('timer-btn-awake').addEventListener('click', () => setWakeLock(!state.wakeRequested));
-    $('timer-btn-sound').addEventListener('click', () => switchView('music'));
+    $('timer-btn-sound').addEventListener('click', openAudioModal);
     $('timer-btn-reset-pomo').addEventListener('click', async () => {
       if (state.running) await stopCurrentSession(true);
       state.pomoPhase = 'work';
@@ -1734,7 +1758,18 @@
     $('timer-subject-btn').addEventListener('click', openSubjectPicker);
 
     // Timer embedded mini-player controls (work without leaving Timer)
-    $('mini-btn-open').addEventListener('click', () => switchView('music'));
+    $('mini-btn-open').addEventListener('click', openAudioModal);
+    $('audio-btn-close').addEventListener('click', closeAudioModal);
+    $('audio-modal-open-tab').addEventListener('click', () => {
+      closeAudioModal();
+      switchView('music');
+    });
+    $('modal-audio').addEventListener('click', (e) => {
+      if (e.target === $('modal-audio')) closeAudioModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && isAudioModalOpen()) closeAudioModal();
+    });
     $('mini-btn-prev').addEventListener('click', () => skipMusicTrack(-1));
     $('mini-btn-next').addEventListener('click', () => skipMusicTrack(1));
     $('mini-btn-playpause').addEventListener('click', () => {

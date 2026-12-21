@@ -9,7 +9,7 @@
   <title>Focus OS</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=12" />
+  <link rel="stylesheet" href="./styles.css?v=13" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -75,24 +75,22 @@
       </div>
     </section>
 
-    <div class="timer-bottom-stack">
-      <div class="timer-bottom-bar">
-        <div class="timer-bottom-left">
-          <button class="text-action muted" id="timer-btn-awake">Awake: Off</button>
-          <span class="sub-switch-sep" id="timer-sound-sep">|</span>
-          <button class="text-action muted" id="timer-btn-sound">Sound: Off</button>
-        </div>
-        <button class="circle-outline-btn" id="timer-btn-toggle" aria-label="Start or Pause"></button>
+    <div class="timer-bottom-bar">
+      <div class="timer-bottom-left">
         <button class="text-action muted hidden" id="timer-btn-reset-pomo">Reset</button>
+        <button class="text-action muted" id="timer-btn-awake">Awake: Off</button>
       </div>
-
-      <div class="timer-mini-player hidden" id="timer-mini-player" aria-label="Audio mini player">
-        <div class="timer-mini-controls">
-          <button class="timer-mini-btn" id="mini-btn-prev" aria-label="Previous track">‹</button>
-          <button class="timer-mini-btn timer-mini-play" id="mini-btn-playpause" aria-label="Play or pause">❚❚</button>
-          <button class="timer-mini-btn" id="mini-btn-next" aria-label="Next track">›</button>
+      <button class="circle-outline-btn" id="timer-btn-toggle" aria-label="Start or Pause"></button>
+      <div class="timer-bottom-right">
+        <button class="text-action muted" id="timer-btn-sound">Sound: Off</button>
+        <div class="timer-mini-player hidden" id="timer-mini-player" aria-label="Audio mini player">
+          <div class="timer-mini-controls">
+            <button class="timer-mini-btn" id="mini-btn-prev" aria-label="Previous track">‹</button>
+            <button class="timer-mini-btn timer-mini-play" id="mini-btn-playpause" aria-label="Play or pause">❚❚</button>
+            <button class="timer-mini-btn" id="mini-btn-next" aria-label="Next track">›</button>
+          </div>
+          <button class="timer-mini-title" id="mini-btn-open" title="Open Soundscapes popup">Sound</button>
         </div>
-        <button class="timer-mini-title" id="mini-btn-open" title="Open Music tab">Sound</button>
       </div>
     </div>
   </main>
@@ -119,9 +117,9 @@
     <div class="stats-stage" id="stats-content"></div>
   </main>
 
-  <!-- VIEW: MUSIC (DEDICATED v12 AUDIO ENGINE) -->
+  <!-- VIEW: MUSIC (DEDICATED v13 AUDIO ENGINE) -->
   <main class="view" id="view-music">
-    <div class="music-layout">
+    <div class="music-layout" id="music-layout-root">
       <!-- LEFT COLUMN: NOW PLAYING + ACTIVE MIX -->
       <section class="music-left-col">
         <div class="music-now-playing">
@@ -369,7 +367,7 @@
 
       <div class="settings-row">
         <div class="settings-row-info">
-          <div class="settings-key">App cache (v12)</div>
+          <div class="settings-key">App cache (v13)</div>
           <div class="settings-sub">Reload latest files without touching your study data</div>
         </div>
         <button class="text-action" id="btn-force-refresh">Force Refresh</button>
@@ -560,6 +558,21 @@
     </div>
   </div>
 
+  <!-- MODAL: STUDY SOUNDSCAPES QUICK-CONTROL POPUP (SHARES #music-layout-root) -->
+  <div class="modal-backdrop hidden" id="modal-audio">
+    <div class="hairline-dialog audio-dialog audio-popup-dialog">
+      <div class="audio-head">
+        <span class="dialog-title" style="margin:0">Study Soundscapes</span>
+        <div class="row-actions">
+          <button class="text-action muted" id="audio-modal-open-tab">Full Tab</button>
+          <span class="sub-switch-sep">|</span>
+          <button class="text-action" id="audio-btn-close">Close</button>
+        </div>
+      </div>
+      <div class="audio-modal-body" id="audio-modal-body"></div>
+    </div>
+  </div>
+
   <!-- MODAL: QUICK TRIM / NOTE AFTER STOP -->
   <div class="modal-backdrop hidden" id="modal-trim">
     <div class="hairline-dialog">
@@ -589,12 +602,12 @@
     </div>
   </div>
 
-  <script src="./icons.js?v=12"></script>
-  <script src="./db.js?v=12"></script>
-  <script src="./audio.js?v=12"></script>
-  <script src="./stats-day.js?v=12"></script>
-  <script src="./stats-macro.js?v=12"></script>
-  <script src="./stats-extra.js?v=12"></script>
-  <script src="./app.js?v=12"></script>
+  <script src="./icons.js?v=13"></script>
+  <script src="./db.js?v=13"></script>
+  <script src="./audio.js?v=13"></script>
+  <script src="./stats-day.js?v=13"></script>
+  <script src="./stats-macro.js?v=13"></script>
+  <script src="./stats-extra.js?v=13"></script>
+  <script src="./app.js?v=13"></script>
 </body>
 </html>
