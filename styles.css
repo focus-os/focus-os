@@ -2436,3 +2436,240 @@ body.zen-mode #view-timer {
   from { opacity: 0.25; }
   to { opacity: 1; }
 }
+
+/* ========== V11: MULTI-LAYER MIXER, SAVED MIXES, OFFLINE TOGGLE & STREAM ========== */
+.audio-dialog {
+  max-width: 440px;
+  max-height: 88dvh;
+}
+
+@media (min-width: 720px) {
+  .audio-dialog {
+    max-width: 660px;
+  }
+}
+
+.audio-genre-tab {
+  flex-shrink: 0;
+}
+
+.audio-mix-top .tiny-icon-btn {
+  width: 32px;
+  text-align: right;
+  padding-right: 0;
+  flex-shrink: 0;
+}
+
+.audio-track-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.audio-offline-btn {
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius);
+  padding: 2px 6px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.audio-offline-btn:hover {
+  border-color: var(--line);
+  color: var(--fg-soft);
+}
+
+.audio-offline-btn.cached {
+  color: var(--fg);
+  border-color: var(--line-strong);
+}
+
+.audio-offline-btn.caching {
+  color: var(--step-line);
+  border-color: var(--step-line);
+}
+
+.audio-fav-section-label {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  padding: 8px 4px 4px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.audio-mix-saved-row .audio-track-sub {
+  color: var(--fg-muted);
+}
+
+.hairline-btn {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 4px 10px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.hairline-btn:hover {
+  border-color: var(--fg);
+}
+
+.audio-mixer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.audio-mixer-title {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+.audio-mix-empty {
+  padding: 2px 0;
+}
+
+.audio-save-mix-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 4px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.audio-save-mix-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--line);
+}
+
+.audio-track-text {
+  min-width: 0;
+  flex: 1;
+}
+
+/* Stream Tab Panel */
+.audio-stream-panel {
+  flex: 1;
+  min-height: 180px;
+  max-height: 46dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 0 6px;
+}
+
+.audio-stream-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.audio-stream-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.audio-stream-input:focus {
+  border-bottom-color: var(--fg);
+}
+
+.audio-stream-error {
+  color: var(--danger);
+  margin-top: -4px;
+}
+
+.audio-stream-frame-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 6px;
+  background: var(--bg);
+}
+
+.audio-stream-active-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 6px;
+}
+
+.audio-stream-aspect {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--bg);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.audio-stream-aspect iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #000000;
+}
+
+.audio-stream-presets-label {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  margin-top: 2px;
+}
+
+.audio-stream-presets {
+  display: flex;
+  flex-direction: column;
+}
+
+.audio-stream-preset-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.audio-stream-preset-btn:last-child {
+  border-bottom: none;
+}
+
+.audio-stream-preset-btn.active .audio-play-dot {
+  background: #FFFFFF;
+}
+
+.audio-stream-preset-btn.active .audio-track-name {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.audio-stream-note {
+  padding-top: 2px;
+}
+

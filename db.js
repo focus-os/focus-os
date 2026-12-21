@@ -18,10 +18,13 @@ window.FocusDB = (() => {
     studyconPack: 'knight',
     dailyGoalHours: 0,
     streakMinMin: 30,
-    favoriteSounds: ['lofi_rhodes', 'light_rain', 'brown_noise'],
+    favoriteSounds: ['rainy_rhodes', 'nocturne_cm', 'light_rain'],
+    savedMixes: [],
+    lastStreamUrl: '',
     soundVolume: 0.45,
     musicVolume: 0.48,
     ambienceVolume: 0.36,
+    ambienceVolume2: 0.28,
     lastBackupAt: null
   };
 

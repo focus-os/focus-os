@@ -1,59 +1,87 @@
-// Focus OS v12 — Studio OfflineAudioContext -> <audio loop> Dual-Layer Engine
-// Optimized for Android Chrome: DOM-mounted <audio>, valid 100ms prime WAV, PNG MediaSession artwork, LRU cache, zero background DSP.
+// Focus OS v11 — Hybrid Multi-Instrument MP3 + Dual Ambient Procedural Audio Engine
+// 15 real multi-instrument MP3 loops (4 genres) + 8 seamless Web Audio layers (Genre 5)
+// + 3-layer mixer (1 music + up to 2 ambient) + smart focus-os-audio-v1 Cache API + MediaSession + Stream presets.
 window.FocusAudio = (() => {
+  const AUDIO_CACHE_NAME = 'focus-os-audio-v1';
+
   const GENRES = [
-    { id: 'favorites', name: '★ Favorites',        layer: 'both' },
-    { id: 'lofi',      name: 'Lo-Fi & Beats',      layer: 'music' },
-    { id: 'acoustic',  name: 'Piano & Acoustic',   layer: 'music' },
-    { id: 'ambient',   name: 'Ambient & Binaural', layer: 'music' },
-    { id: 'nature',    name: 'Rain & Nature',      layer: 'ambience' },
-    { id: 'noise',     name: 'Focus Noise',        layer: 'ambience' }
+    { id: 'favorites', name: '★ Favorites',          layer: 'both' },
+    { id: 'chillhop',  name: 'Chillhop & Lo-Fi',     layer: 'music' },
+    { id: 'classical', name: 'Piano & Classical',    layer: 'music' },
+    { id: 'world',     name: 'Acoustic & World',     layer: 'music' },
+    { id: 'ambient',   name: 'Deep Ambient',         layer: 'music' },
+    { id: 'nature',    name: 'Nature & Noise',       layer: 'ambience' },
+    { id: 'stream',    name: 'Stream',               layer: 'stream' }
   ];
 
   const TRACKS = [
-    // MUSIC LAYER — LO-FI & BEATS
-    { id: 'lofi_rhodes',   genre: 'lofi',     layer: 'music',    name: 'Rainy FM Rhodes',      sub: '2-op FM electric piano · 8-bar jazz voicings' },
-    { id: 'lofi_beats',    genre: 'lofi',     layer: 'music',    name: 'Midnight Lo-Fi Beats', sub: 'Swung soft drums · warm Rhodes & sub bass' },
-    { id: 'lofi_guitar',   genre: 'lofi',     layer: 'music',    name: 'Late Night Guitar',    sub: 'Karplus-Strong plucked chords · tape warmth' },
-    { id: 'lofi_tape',     genre: 'lofi',     layer: 'music',    name: 'Cassette Chord Drift', sub: 'Detuned analog pads · subtle tape wobble' },
-    { id: 'lofi_chillhop', genre: 'lofi',     layer: 'music',    name: 'Study Chillhop',       sub: 'Mellow boom-bap groove · glassy electric keys' },
+    // GENRE 1 — CHILLHOP & LO-FI (MP3)
+    { id: 'rainy_rhodes',       genre: 'chillhop',  layer: 'music', name: 'Rainy Rhodes',          sub: 'Fmaj7–Cmaj7 · 74 BPM · Electric piano & brushes', src: './assets/audio/rainy_rhodes.mp3' },
+    { id: 'tokyo_midnight',     genre: 'chillhop',  layer: 'music', name: 'Tokyo Midnight',        sub: 'D minor · 80 BPM · Rhodes, jazz guitar & boom-bap', src: './assets/audio/tokyo_midnight.mp3' },
+    { id: 'coffeehouse_jazz',   genre: 'chillhop',  layer: 'music', name: 'Coffeehouse Jazz',      sub: 'B♭ major · 86 BPM · Vibraphone, upright bass & ride', src: './assets/audio/coffeehouse_jazz.mp3' },
+    { id: 'cassette_nostalgia', genre: 'chillhop',  layer: 'music', name: 'Cassette Nostalgia',    sub: 'G major · 70 BPM · Warm synth keys & vinyl warmth', src: './assets/audio/cassette_nostalgia.mp3' },
 
-    // MUSIC LAYER — PIANO & ACOUSTIC
-    { id: 'felt_piano',    genre: 'acoustic', layer: 'music',    name: 'Felt Upright Piano',   sub: 'Muted studio piano · sparse breathing melody' },
-    { id: 'kalimba_flow',  genre: 'acoustic', layer: 'music',    name: 'Acoustic Kalimba',     sub: 'Physical plucked tines · stereo ping-pong delay' },
-    { id: 'harp_mist',     genre: 'acoustic', layer: 'music',    name: 'Gentle Harp Mist',     sub: 'Plucked harp arpeggios · cathedral reverb' },
-    { id: 'cello_drift',   genre: 'acoustic', layer: 'music',    name: 'Warm Cello & Keys',    sub: 'Rich bowed harmonics · soft felt chords' },
+    // GENRE 2 — PIANO & CLASSICAL (MP3)
+    { id: 'nocturne_cm',        genre: 'classical', layer: 'music', name: 'Nocturne in C Minor',   sub: 'C minor · 62 BPM · Solo grand piano arpeggios', src: './assets/audio/nocturne_cm.mp3' },
+    { id: 'gymnopedie_drift',   genre: 'classical', layer: 'music', name: 'Gymnopédie Drift',      sub: 'D major · 68 BPM · Felt-style slow waltz chords', src: './assets/audio/gymnopedie_drift.mp3' },
+    { id: 'cello_keys',         genre: 'classical', layer: 'music', name: 'Cello & Keys',          sub: 'A minor · 58 BPM · Solo sustained cello & piano', src: './assets/audio/cello_keys.mp3' },
+    { id: 'glass_music_box',    genre: 'classical', layer: 'music', name: 'Glass Music Box',       sub: 'E major · 76 BPM · Minimalist celesta & harp', src: './assets/audio/glass_music_box.mp3' },
 
-    // MUSIC LAYER — AMBIENT & BINAURAL
-    { id: 'midnight_pad',  genre: 'ambient',  layer: 'music',    name: 'Midnight Synth Pad',   sub: 'Lush stereo unison pad · slow filter drift' },
-    { id: 'space_drift',   genre: 'ambient',  layer: 'music',    name: 'Deep Space Harmonic',  sub: 'Breathing celestial fifths · infinite hall' },
-    { id: 'gamma_40',      genre: 'ambient',  layer: 'music',    name: '40 Hz Gamma Focus',    sub: 'Peak alertness binaural (use headphones)' },
-    { id: 'alpha_10',      genre: 'ambient',  layer: 'music',    name: '10 Hz Alpha Flow',     sub: 'Calm sustained retention (use headphones)' },
-    { id: 'theta_6',       genre: 'ambient',  layer: 'music',    name: '6 Hz Theta Deep',      sub: 'Deep slow-wave immersion (use headphones)' },
+    // GENRE 3 — ACOUSTIC & WORLD (MP3)
+    { id: 'kyoto_koto',         genre: 'world',     layer: 'music', name: 'Kyoto Koto',            sub: 'D pentatonic · 66 BPM · Koto & shakuhachi swells', src: './assets/audio/kyoto_koto.mp3' },
+    { id: 'nylon_study',        genre: 'world',     layer: 'music', name: 'Nylon Study',           sub: 'G major · 78 BPM · Fingerstyle acoustic guitar', src: './assets/audio/nylon_study.mp3' },
+    { id: 'nordic_harp',        genre: 'world',     layer: 'music', name: 'Nordic Harp',           sub: 'C Lydian · 60 BPM · Concert harp & soft strings', src: './assets/audio/nordic_harp.mp3' },
 
-    // AMBIENCE LAYER — RAIN & NATURE
-    { id: 'light_rain',      genre: 'nature', layer: 'ambience', name: 'Light Rain',           sub: 'Gentle steady drizzle outside' },
-    { id: 'heavy_monsoon',   genre: 'nature', layer: 'ambience', name: 'Heavy Monsoon',        sub: 'Dense downpour & warm roof resonance' },
-    { id: 'rain_window',     genre: 'nature', layer: 'ambience', name: 'Rain on Window',       sub: 'Muffled indoor glass rainfall + drops' },
-    { id: 'distant_thunder', genre: 'nature', layer: 'ambience', name: 'Rain & Thunder',       sub: 'Soft rainfall with distant low rumbles' },
-    { id: 'forest_wind',     genre: 'nature', layer: 'ambience', name: 'Forest Wind',          sub: 'Slow swaying breeze through tall pines' },
-    { id: 'ocean_waves',     genre: 'nature', layer: 'ambience', name: 'Ocean Surf',           sub: 'Slow rhythmic rolling shoreline waves' },
-    { id: 'creek_stream',    genre: 'nature', layer: 'ambience', name: 'Mountain Creek',       sub: 'Clear trickling water stream' },
+    // GENRE 4 — DEEP AMBIENT & SPACE (MP3)
+    { id: 'orbital_drift',      genre: 'ambient',   layer: 'music', name: 'Orbital Drift',         sub: 'E♭ Lydian · 50 BPM · Slow analog pads & fifths', src: './assets/audio/orbital_drift.mp3' },
+    { id: 'submerged_horizon',  genre: 'ambient',   layer: 'music', name: 'Submerged Horizon',     sub: 'F♯ minor · 54 BPM · Filtered choir & pad wash', src: './assets/audio/submerged_horizon.mp3' },
+    { id: 'tibetan_resonance',  genre: 'ambient',   layer: 'music', name: 'Tibetan Resonance',     sub: 'Harmonic bowls · Slow beating bell overtones', src: './assets/audio/tibetan_resonance.mp3' },
+    { id: 'gamma_40_pad',       genre: 'ambient',   layer: 'music', name: '40Hz Gamma Focus Pad',  sub: '40 Hz binaural + AM warm drone (headphones best)', src: './assets/audio/gamma_40_pad.mp3' },
 
-    // AMBIENCE LAYER — FOCUS NOISE
-    { id: 'brown_noise',   genre: 'noise',    layer: 'ambience', name: 'Warm Brown Noise',     sub: 'Deep smooth low-frequency focus blanket' },
-    { id: 'deep_brown',    genre: 'noise',    layer: 'ambience', name: 'Sub Bass Brown',       sub: 'Ultra-low muffled room hum' },
-    { id: 'pink_noise',    genre: 'noise',    layer: 'ambience', name: 'Velvet Pink Noise',    sub: 'Balanced natural acoustic mask' },
-    { id: 'fan_hum',       genre: 'noise',    layer: 'ambience', name: 'Desk Fan Hum',         sub: 'Steady airflow & soft motor warmth' },
-    { id: 'vinyl_crackle', genre: 'noise',    layer: 'ambience', name: 'Warm Vinyl Crackle',   sub: 'Cozy analog record dust & room tone' }
+    // GENRE 5 — NATURE & FOCUS NOISE (Procedural Web Audio -> seamless loop WAV)
+    { id: 'light_rain',      genre: 'nature', layer: 'ambience', name: 'Light Rain',        sub: 'Gentle steady drizzle outside' },
+    { id: 'heavy_monsoon',   genre: 'nature', layer: 'ambience', name: 'Heavy Monsoon',     sub: 'Dense downpour & warm roof resonance' },
+    { id: 'rain_window',     genre: 'nature', layer: 'ambience', name: 'Rain on Window',    sub: 'Muffled glass rainfall + soft drops' },
+    { id: 'distant_thunder', genre: 'nature', layer: 'ambience', name: 'Distant Thunder',   sub: 'Soft rainfall with distant low rumbles' },
+    { id: 'ocean_waves',     genre: 'nature', layer: 'ambience', name: 'Ocean Surf',        sub: 'Slow rhythmic rolling shoreline waves' },
+    { id: 'forest_wind',     genre: 'nature', layer: 'ambience', name: 'Forest Wind',       sub: 'Slow swaying breeze through tall pines' },
+    { id: 'brown_noise',     genre: 'nature', layer: 'ambience', name: 'Deep Brown Noise',  sub: 'Low smooth acoustic focus blanket' },
+    { id: 'pink_noise',      genre: 'nature', layer: 'ambience', name: 'Soft Pink Noise',   sub: 'Balanced natural ambient mask' }
+  ];
+
+  // 3 opt-in built-in YouTube study stream presets
+  const STREAM_PRESETS = [
+    {
+      id: 'preset_lofi_study',
+      name: 'Lofi Girl — Beats to Study To',
+      sub: 'Live 24/7 radio · YouTube',
+      url: 'https://www.youtube.com/channel/UCSJ4gkVC6NrvII8umztf0Ow/live',
+      embedUrl: 'https://www.youtube-nocookie.com/embed/live_stream?channel=UCSJ4gkVC6NrvII8umztf0Ow&autoplay=1&rel=0'
+    },
+    {
+      id: 'preset_synthwave',
+      name: 'Lofi Girl — Synthwave Radio',
+      sub: 'Late-night chill synthwave · YouTube',
+      url: 'https://www.youtube.com/watch?v=4xDzrJKXOOY',
+      embedUrl: 'https://www.youtube-nocookie.com/embed/4xDzrJKXOOY?autoplay=1&rel=0'
+    },
+    {
+      id: 'preset_classical_piano',
+      name: 'Classical Piano — 8h Study Mix',
+      sub: 'Chopin, Debussy, Mozart, Bach · YouTube',
+      url: 'https://www.youtube.com/watch?v=WLWJy1eXX2c',
+      embedUrl: 'https://www.youtube-nocookie.com/embed/WLWJy1eXX2c?autoplay=1&rel=0'
+    }
   ];
 
   // Valid 100ms silent 16-bit PCM WAV (8000 Hz mono) for reliable Android gesture unlock
   const SILENT_WAV_URI = 'data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
-  // Small LRU cache (up to 4 rendered track Blob URLs) for instant replay & zero memory bloat
-  const blobCache = new Map();
-  const MAX_CACHE = 4;
+  // Procedural ambient WAV blob cache (up to 8 layers, instant re-toggle)
+  const ambBlobCache = new Map();
+  // Smart offline MP3 cache tracking (synced with focus-os-audio-v1 Cache API)
+  const cachedIds = new Set();
+  const cachingIds = new Set();
 
   let artworkPngUrl = null;
   let paused = false;
@@ -61,25 +89,25 @@ window.FocusAudio = (() => {
   let listeners = [];
   let onSkipCb = null;
 
-  function createAudioEl(layerName) {
+  function createAudioEl(slotName) {
     const a = document.createElement('audio');
     a.loop = true;
     a.preload = 'auto';
     a.setAttribute('playsinline', '');
     a.style.display = 'none';
-    a.dataset.focusAudio = layerName;
+    a.dataset.focusAudio = slotName;
     if (document.body) {
       document.body.appendChild(a);
     } else {
       document.addEventListener('DOMContentLoaded', () => document.body.appendChild(a), { once: true });
     }
     a.addEventListener('play', () => {
-      if (layers[layerName].trackId && !layers[layerName].rendering) {
+      if (layers[slotName].trackId && !layers[slotName].rendering) {
         syncMediaSession();
       }
     });
     a.addEventListener('pause', () => {
-      if (layers[layerName].trackId && !layers[layerName].rendering) {
+      if (layers[slotName].trackId && !layers[slotName].rendering) {
         syncMediaSession();
       }
     });
@@ -90,22 +118,42 @@ window.FocusAudio = (() => {
     music: {
       el: createAudioEl('music'),
       trackId: null,
-      blobUrl: null,
-      loopSec: 0,
+      srcUrl: null,
+      isTempObjectUrl: false,
+      loopSec: 36,
       volume: 0.48,
       rendering: false,
       reqToken: 0
     },
-    ambience: {
-      el: createAudioEl('ambience'),
+    amb1: {
+      el: createAudioEl('amb1'),
       trackId: null,
-      blobUrl: null,
-      loopSec: 0,
+      srcUrl: null,
+      isTempObjectUrl: false,
+      loopSec: 16,
       volume: 0.36,
+      rendering: false,
+      reqToken: 0
+    },
+    amb2: {
+      el: createAudioEl('amb2'),
+      trackId: null,
+      srcUrl: null,
+      isTempObjectUrl: false,
+      loopSec: 16,
+      volume: 0.28,
       rendering: false,
       reqToken: 0
     }
   };
+
+  function getTrack(id) {
+    return TRACKS.find((t) => t.id === id) || null;
+  }
+
+  function getGenre(id) {
+    return GENRES.find((g) => g.id === id) || null;
+  }
 
   function getArtworkPng() {
     if (artworkPngUrl) return artworkPngUrl;
@@ -141,10 +189,6 @@ window.FocusAudio = (() => {
     });
   }
 
-  function getTrack(id) {
-    return TRACKS.find((t) => t.id === id) || null;
-  }
-
   function makeRng(seed) {
     let s = seed >>> 0;
     return () => {
@@ -153,30 +197,193 @@ window.FocusAudio = (() => {
     };
   }
 
-  function cachePut(trackId, entry) {
-    if (blobCache.has(trackId)) {
-      blobCache.delete(trackId);
+  // ---------- YOUTUBE / YOUTUBE MUSIC URL PARSER (OPT-IN STREAM TAB) ----------
+  function parseStreamUrl(raw) {
+    const input = (raw || '').trim();
+    if (!input) return null;
+
+    // Raw 11-char video ID fallback
+    if (/^[A-Za-z0-9_-]{11}$/.test(input)) {
+      return {
+        label: 'YouTube Stream',
+        url: `https://www.youtube.com/watch?v=${input}`,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${input}?autoplay=1&rel=0`
+      };
     }
-    blobCache.set(trackId, entry);
-    // Evict oldest unused cached Blob URL if cache exceeds MAX_CACHE
-    while (blobCache.size > MAX_CACHE) {
-      const oldestKey = blobCache.keys().next().value;
-      if (oldestKey === layers.music.trackId || oldestKey === layers.ambience.trackId) {
-        // Move active key to end and break if all are active
-        const val = blobCache.get(oldestKey);
-        blobCache.delete(oldestKey);
-        blobCache.set(oldestKey, val);
-        if (blobCache.size <= MAX_CACHE + 2) break;
+
+    let u;
+    try {
+      u = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`);
+    } catch (_) {
+      return null;
+    }
+
+    const host = u.hostname.replace(/^www\./i, '').replace(/^m\./i, '').toLowerCase();
+    const isYt = host === 'youtube.com' || host === 'music.youtube.com' || host === 'youtube-nocookie.com' || host === 'youtu.be';
+    if (!isYt) return null;
+
+    let videoId = null;
+    let playlistId = u.searchParams.get('list');
+    let channelId = null;
+
+    if (host === 'youtu.be') {
+      videoId = u.pathname.slice(1).split('/')[0];
+    } else if (u.pathname.startsWith('/watch')) {
+      videoId = u.searchParams.get('v');
+    } else if (u.pathname.startsWith('/live/')) {
+      videoId = u.pathname.split('/')[2];
+    } else if (u.pathname.startsWith('/embed/')) {
+      if (u.pathname.includes('live_stream')) {
+        channelId = u.searchParams.get('channel');
       } else {
-        const old = blobCache.get(oldestKey);
-        blobCache.delete(oldestKey);
-        if (old && old.url) URL.revokeObjectURL(old.url);
+        videoId = u.pathname.split('/')[2];
       }
+    } else if (u.pathname.startsWith('/shorts/')) {
+      videoId = u.pathname.split('/')[2];
+    } else if (u.pathname.startsWith('/channel/')) {
+      channelId = u.pathname.split('/')[2];
+    }
+
+    const cleanId = (s) => (s && /^[A-Za-z0-9_-]{6,64}$/.test(s) ? s : null);
+    videoId = cleanId(videoId);
+    playlistId = cleanId(playlistId);
+    channelId = cleanId(channelId);
+
+    if (channelId) {
+      return {
+        label: 'YouTube Live Radio',
+        url: `https://www.youtube.com/channel/${channelId}/live`,
+        embedUrl: `https://www.youtube-nocookie.com/embed/live_stream?channel=${channelId}&autoplay=1&rel=0`
+      };
+    }
+    if (videoId && playlistId) {
+      return {
+        label: host === 'music.youtube.com' ? 'YouTube Music Playlist' : 'YouTube Playlist',
+        url: input,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}?list=${playlistId}&autoplay=1&rel=0`
+      };
+    }
+    if (videoId) {
+      return {
+        label: host === 'music.youtube.com' ? 'YouTube Music Stream' : 'YouTube Stream',
+        url: input,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0`
+      };
+    }
+    if (playlistId) {
+      return {
+        label: host === 'music.youtube.com' ? 'YouTube Music Playlist' : 'YouTube Playlist',
+        url: input,
+        embedUrl: `https://www.youtube-nocookie.com/embed/videoseries?list=${playlistId}&autoplay=1&rel=0`
+      };
+    }
+    return null;
+  }
+
+  // ---------- SMART OFFLINE CACHE (focus-os-audio-v1) ----------
+  function absoluteUrl(rel) {
+    try {
+      return new URL(rel, window.location.href).href;
+    } catch (_) {
+      return rel;
     }
   }
 
-  // ---------- WAV ENCODER & SEAMLESS TAIL WRAP ----------
-  function wrapAndEncodeWav(renderedBuffer, loopSamples, crossfadeSamples = 0) {
+  async function refreshCacheStatus() {
+    if (!('caches' in window)) return [];
+    try {
+      const cache = await caches.open(AUDIO_CACHE_NAME);
+      const keys = await cache.keys();
+      cachedIds.clear();
+      const keySet = new Set(keys.map((r) => new URL(r.url).pathname));
+      for (const t of TRACKS) {
+        if (t.src && keySet.has(new URL(absoluteUrl(t.src)).pathname)) {
+          cachedIds.add(t.id);
+        }
+      }
+      notify();
+      return Array.from(cachedIds);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function isCached(trackId) {
+    return cachedIds.has(trackId);
+  }
+
+  function isCaching(trackId) {
+    return cachingIds.has(trackId);
+  }
+
+  async function cacheTrack(trackId, silent = false) {
+    const trk = getTrack(trackId);
+    if (!trk || !trk.src || !('caches' in window)) return false;
+    if (cachedIds.has(trackId) || cachingIds.has(trackId)) return true;
+
+    cachingIds.add(trackId);
+    if (!silent) notify();
+    try {
+      const cache = await caches.open(AUDIO_CACHE_NAME);
+      const abs = absoluteUrl(trk.src);
+      const existing = await cache.match(abs);
+      if (existing) {
+        cachedIds.add(trackId);
+        return true;
+      }
+      const res = await fetch(abs, { mode: 'cors', credentials: 'same-origin' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      await cache.put(abs, res.clone());
+      cachedIds.add(trackId);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      cachingIds.delete(trackId);
+      notify();
+    }
+  }
+
+  async function uncacheTrack(trackId) {
+    const trk = getTrack(trackId);
+    if (!trk || !trk.src || !('caches' in window)) return false;
+    try {
+      const cache = await caches.open(AUDIO_CACHE_NAME);
+      await cache.delete(absoluteUrl(trk.src));
+      cachedIds.delete(trackId);
+      notify();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function toggleOfflineCache(trackId) {
+    if (cachedIds.has(trackId)) return uncacheTrack(trackId);
+    return cacheTrack(trackId, false);
+  }
+
+  async function resolveMusicPlayableUrl(trk) {
+    if (!trk.src) return { url: '', isTemp: false };
+    const abs = absoluteUrl(trk.src);
+    if ('caches' in window) {
+      try {
+        const cache = await caches.open(AUDIO_CACHE_NAME);
+        const hit = await cache.match(abs);
+        if (hit) {
+          cachedIds.add(trk.id);
+          const blob = await hit.blob();
+          return { url: URL.createObjectURL(blob), isTemp: true };
+        }
+      } catch (_) {}
+    }
+    // Not yet cached: stream directly and auto-cache in background for offline replay
+    cacheTrack(trk.id, true).catch(() => {});
+    return { url: abs, isTemp: false };
+  }
+
+  // ---------- PROCEDURAL WEB AUDIO (GENRE 5 — NATURE & FOCUS NOISE) ----------
+  function wrapAndEncodeWav(renderedBuffer, loopSamples, crossfadeSamples) {
     const sr = renderedBuffer.sampleRate;
     const nCh = Math.min(2, renderedBuffer.numberOfChannels);
     const totalLen = renderedBuffer.length;
@@ -191,7 +398,6 @@ window.FocusAudio = (() => {
       for (let i = 0; i < tailLen; i++) {
         out[i] += src[loopSamples + i];
       }
-
       if (crossfadeSamples > 0 && tailLen >= crossfadeSamples) {
         for (let i = 0; i < crossfadeSamples; i++) {
           const t = i / crossfadeSamples;
@@ -215,7 +421,6 @@ window.FocusAudio = (() => {
     const dataSize = loopSamples * nCh * bytesPerSample;
     const buf = new ArrayBuffer(44 + dataSize);
     const view = new DataView(buf);
-
     const writeStr = (off, str) => {
       for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
     };
@@ -243,43 +448,7 @@ window.FocusAudio = (() => {
         offset += 2;
       }
     }
-
     return new Blob([buf], { type: 'audio/wav' });
-  }
-
-  // ---------- STUDIO DSP BUILDING BLOCKS (OFFLINE) ----------
-  function createReverbIR(ctx, durSec = 2.2, decay = 2.5, seed = 42) {
-    const sr = ctx.sampleRate;
-    const len = Math.floor(sr * durSec);
-    const ir = ctx.createBuffer(2, len, sr);
-    const rand = makeRng(seed);
-    for (let ch = 0; ch < 2; ch++) {
-      const data = ir.getChannelData(ch);
-      let lp = 0;
-      for (let i = 0; i < len; i++) {
-        const t = i / len;
-        const env = Math.pow(1 - t, decay);
-        const raw = (rand() * 2 - 1) * env;
-        const alpha = 0.08 + 0.55 * Math.pow(1 - t, 1.8);
-        lp = lp + alpha * (raw - lp);
-        data[i] = lp;
-      }
-    }
-    return ir;
-  }
-
-  function createTapeShaper(ctx, amount = 1.45) {
-    const ws = ctx.createWaveShaper();
-    const n = 512;
-    const curve = new Float32Array(n);
-    const norm = Math.tanh(amount);
-    for (let i = 0; i < n; i++) {
-      const x = (i * 2) / n - 1;
-      curve[i] = Math.tanh(x * amount) / norm;
-    }
-    ws.curve = curve;
-    ws.oversample = 'none';
-    return ws;
   }
 
   function createNoiseBuf(ctx, type, durSec, seed = 7) {
@@ -323,276 +492,6 @@ window.FocusAudio = (() => {
     return buf;
   }
 
-  function createPluckBuffer(ctx, freq, durSec, brightness = 0.52, seed = 11) {
-    const sr = ctx.sampleRate;
-    const len = Math.floor(sr * durSec);
-    const delayN = Math.max(2, Math.round(sr / freq));
-    const buf = ctx.createBuffer(1, len, sr);
-    const out = buf.getChannelData(0);
-    const rand = makeRng(seed + Math.round(freq * 10));
-    const ring = new Float32Array(delayN);
-
-    let prev = 0;
-    for (let i = 0; i < delayN; i++) {
-      const w = rand() * 2 - 1;
-      prev = prev * (1 - brightness) + w * brightness;
-      ring[i] = prev;
-    }
-
-    const damping = 0.9955 - Math.min(0.015, (1 - brightness) * 0.012);
-    let idx = 0;
-    for (let i = 0; i < len; i++) {
-      const cur = ring[idx];
-      const nxt = ring[(idx + 1) % delayN];
-      out[i] = cur;
-      ring[idx] = (cur * 0.5 + nxt * 0.5) * damping;
-      idx = (idx + 1) % delayN;
-    }
-    const atk = Math.min(len, Math.floor(sr * 0.004));
-    for (let i = 0; i < atk; i++) out[i] *= i / atk;
-    const rel = Math.min(len, Math.floor(sr * 0.06));
-    for (let i = 0; i < rel; i++) out[len - rel + i] *= 1 - i / rel;
-    return buf;
-  }
-
-  function buildMasterRack(ctx, opts = {}) {
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.knee.value = 18;
-    comp.ratio.value = 3.2;
-    comp.attack.value = 0.01;
-    comp.release.value = 0.2;
-
-    const shaper = createTapeShaper(ctx, opts.warmth || 1.35);
-    const masterOut = ctx.createGain();
-    masterOut.gain.value = opts.gain || 0.88;
-
-    const dryBus = ctx.createGain();
-    dryBus.gain.value = opts.dry ?? 0.88;
-
-    const reverbSend = ctx.createGain();
-    reverbSend.gain.value = opts.reverbWet ?? 0.34;
-    const conv = ctx.createConvolver();
-    conv.buffer = createReverbIR(ctx, Math.min(2.4, opts.reverbSec || 2.2), opts.reverbDecay || 2.5, opts.seed || 99);
-    const revHp = ctx.createBiquadFilter();
-    revHp.type = 'highpass';
-    revHp.frequency.value = 180;
-    reverbSend.connect(conv);
-    conv.connect(revHp);
-    revHp.connect(shaper);
-
-    const delaySend = ctx.createGain();
-    delaySend.gain.value = opts.delayWet ?? 0.16;
-    const dL = ctx.createDelay(1.5);
-    const dR = ctx.createDelay(1.5);
-    dL.delayTime.value = opts.delayL || 0.375;
-    dR.delayTime.value = opts.delayR || 0.5;
-    const fbL = ctx.createGain(); fbL.gain.value = opts.delayFb ?? 0.32;
-    const fbR = ctx.createGain(); fbR.gain.value = opts.delayFb ?? 0.32;
-    const dFlt = ctx.createBiquadFilter();
-    dFlt.type = 'lowpass';
-    dFlt.frequency.value = 1200;
-    const merger = ctx.createChannelMerger(2);
-
-    delaySend.connect(dL);
-    dL.connect(dFlt);
-    dFlt.connect(fbL); fbL.connect(dR);
-    dR.connect(fbR); fbR.connect(dL);
-    dL.connect(merger, 0, 0);
-    dR.connect(merger, 0, 1);
-    merger.connect(shaper);
-
-    dryBus.connect(shaper);
-    shaper.connect(comp);
-    comp.connect(masterOut);
-    masterOut.connect(ctx.destination);
-
-    const input = ctx.createGain();
-    input.connect(dryBus);
-    input.connect(reverbSend);
-    if ((opts.delayWet ?? 0.16) > 0) input.connect(delaySend);
-
-    return { input, dryBus, reverbSend, delaySend };
-  }
-
-  // ---------- STUDIO SYNTH VOICE HELPERS ----------
-  function scheduleFmRhodes(ctx, dest, freq, time, dur, vel = 0.16, panVal = 0) {
-    const car = ctx.createOscillator();
-    const mod = ctx.createOscillator();
-    const modGain = ctx.createGain();
-    const env = ctx.createGain();
-    const flt = ctx.createBiquadFilter();
-
-    car.type = 'sine';
-    car.frequency.setValueAtTime(freq, time);
-    mod.type = 'sine';
-    mod.frequency.setValueAtTime(freq * 2, time);
-
-    modGain.gain.setValueAtTime(Math.max(1, freq * 2.2 * vel), time);
-    modGain.gain.exponentialRampToValueAtTime(Math.max(0.5, freq * 0.08 * vel), time + 0.32);
-
-    flt.type = 'lowpass';
-    flt.frequency.setValueAtTime(2600, time);
-    flt.frequency.exponentialRampToValueAtTime(760, time + dur);
-
-    env.gain.setValueAtTime(0.0001, time);
-    env.gain.linearRampToValueAtTime(vel, time + 0.015);
-    env.gain.exponentialRampToValueAtTime(Math.max(0.001, vel * 0.55), time + Math.min(0.6, dur * 0.4));
-    env.gain.exponentialRampToValueAtTime(0.0001, time + dur);
-
-    mod.connect(modGain);
-    modGain.connect(car.frequency);
-    car.connect(flt);
-    flt.connect(env);
-
-    if (ctx.createStereoPanner) {
-      const p = ctx.createStereoPanner();
-      p.pan.setValueAtTime(panVal, time);
-      env.connect(p);
-      p.connect(dest);
-    } else {
-      env.connect(dest);
-    }
-
-    car.start(time); mod.start(time);
-    car.stop(time + dur + 0.04); mod.stop(time + dur + 0.04);
-  }
-
-  function scheduleFeltPiano(ctx, dest, freq, time, dur, vel = 0.15, panVal = 0) {
-    const real = new Float32Array([0, 0, 0, 0, 0, 0, 0]);
-    const imag = new Float32Array([0, 1.0, 0.42, 0.18, 0.07, 0.025, 0.01]);
-    const wave = ctx.createPeriodicWave(real, imag);
-
-    const osc = ctx.createOscillator();
-    osc.setPeriodicWave(wave);
-    osc.frequency.setValueAtTime(freq, time);
-
-    const flt = ctx.createBiquadFilter();
-    flt.type = 'lowpass';
-    flt.frequency.setValueAtTime(1600, time);
-    flt.frequency.exponentialRampToValueAtTime(480, time + dur);
-
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, time);
-    env.gain.linearRampToValueAtTime(vel, time + 0.022);
-    env.gain.exponentialRampToValueAtTime(0.0001, time + dur);
-
-    osc.connect(flt);
-    flt.connect(env);
-
-    if (ctx.createStereoPanner) {
-      const p = ctx.createStereoPanner();
-      p.pan.setValueAtTime(panVal, time);
-      env.connect(p);
-      p.connect(dest);
-    } else {
-      env.connect(dest);
-    }
-    osc.start(time);
-    osc.stop(time + dur + 0.05);
-  }
-
-  function schedulePluck(ctx, dest, freq, time, dur, vel = 0.22, brightness = 0.5, panVal = 0, seed = 11) {
-    const src = ctx.createBufferSource();
-    src.buffer = createPluckBuffer(ctx, freq, dur, brightness, seed);
-    const flt = ctx.createBiquadFilter();
-    flt.type = 'lowpass';
-    flt.frequency.value = 3200;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(vel, time);
-
-    src.connect(flt);
-    flt.connect(g);
-    if (ctx.createStereoPanner) {
-      const p = ctx.createStereoPanner();
-      p.pan.setValueAtTime(panVal, time);
-      g.connect(p);
-      p.connect(dest);
-    } else {
-      g.connect(dest);
-    }
-    src.start(time);
-  }
-
-  function schedulePadChord(ctx, dest, freqs, time, dur, vel = 0.06, cutoff = 720, wave = 'sawtooth') {
-    freqs.forEach((f, idx) => {
-      [-5.5, 5.5].forEach((cents, di) => {
-        const osc = ctx.createOscillator();
-        const flt = ctx.createBiquadFilter();
-        const env = ctx.createGain();
-        osc.type = wave;
-        osc.frequency.setValueAtTime(f * Math.pow(2, cents / 1200), time);
-        flt.type = 'lowpass';
-        flt.frequency.setValueAtTime(cutoff * 0.7, time);
-        flt.frequency.linearRampToValueAtTime(cutoff * 1.35, time + dur * 0.5);
-        flt.frequency.linearRampToValueAtTime(cutoff * 0.75, time + dur);
-
-        const atkEnd = time + Math.min(1.2, dur * 0.32);
-        const relStart = Math.max(atkEnd + 0.1, time + dur - 1.1);
-        env.gain.setValueAtTime(0.0001, time);
-        env.gain.linearRampToValueAtTime(vel * 0.5, atkEnd);
-        env.gain.setValueAtTime(vel * 0.5, relStart);
-        env.gain.exponentialRampToValueAtTime(0.0001, time + dur);
-
-        osc.connect(flt); flt.connect(env);
-        if (ctx.createStereoPanner) {
-          const p = ctx.createStereoPanner();
-          p.pan.setValueAtTime((di === 0 ? -0.45 : 0.45) + (idx % 2 ? 0.1 : -0.1), time);
-          env.connect(p); p.connect(dest);
-        } else {
-          env.connect(dest);
-        }
-        osc.start(time);
-        osc.stop(time + dur + 0.05);
-      });
-    });
-  }
-
-  function scheduleKick(ctx, dest, time, vel = 0.42) {
-    const osc = ctx.createOscillator();
-    const env = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(118, time);
-    osc.frequency.exponentialRampToValueAtTime(44, time + 0.14);
-    env.gain.setValueAtTime(0.0001, time);
-    env.gain.linearRampToValueAtTime(vel, time + 0.006);
-    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.24);
-    osc.connect(env); env.connect(dest);
-    osc.start(time); osc.stop(time + 0.26);
-  }
-
-  function scheduleSnare(ctx, dest, noiseBuf, time, vel = 0.16) {
-    const src = ctx.createBufferSource();
-    src.buffer = noiseBuf;
-    const flt = ctx.createBiquadFilter();
-    flt.type = 'bandpass';
-    flt.frequency.value = 1150;
-    flt.Q.value = 0.85;
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, time);
-    env.gain.linearRampToValueAtTime(vel, time + 0.004);
-    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.14);
-    src.connect(flt); flt.connect(env); env.connect(dest);
-    src.start(time, (time * 0.37) % 1.2, 0.16);
-  }
-
-  function scheduleHat(ctx, dest, noiseBuf, time, vel = 0.045) {
-    const src = ctx.createBufferSource();
-    src.buffer = noiseBuf;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 4600;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 8800;
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, time);
-    env.gain.linearRampToValueAtTime(vel, time + 0.002);
-    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.055);
-    src.connect(hp); hp.connect(lp); lp.connect(env); env.connect(dest);
-    src.start(time, (time * 0.71) % 1.2, 0.07);
-  }
-
   function addBgNoise(ctx, dest, type, durSec, gainVal, filters, seed = 31) {
     const src = ctx.createBufferSource();
     src.buffer = createNoiseBuf(ctx, type, durSec, seed);
@@ -616,10 +515,10 @@ window.FocusAudio = (() => {
     return { src, gain: g, lastFilter: head };
   }
 
-  function addOfflineLfo(ctx, rateHz, depth, targetParam, durSec, type = 'sine') {
+  function addOfflineLfo(ctx, rateHz, depth, targetParam, durSec) {
     const lfo = ctx.createOscillator();
     const lg = ctx.createGain();
-    lfo.type = type;
+    lfo.type = 'sine';
     lfo.frequency.value = rateHz;
     lg.gain.value = depth;
     lfo.connect(lg);
@@ -628,285 +527,16 @@ window.FocusAudio = (() => {
     lfo.stop(durSec);
   }
 
-  // ---------- TRACK COMPOSERS (FAST STUDIO OFFLINE RENDERING) ----------
-  async function renderTrack(trackId) {
-    const trk = getTrack(trackId);
-    const isMusic = trk && trk.layer === 'music';
-    // 24 kHz for music (warm lo-fi rolloff, ~2x faster render), 16 kHz for ambience
-    const sr = isMusic ? 24000 : 16000;
-    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-
-    let loopSec = isMusic ? 28.0 : 16.0;
-    let tailSec = isMusic ? 2.6 : 1.4;
-    let crossfadeSec = isMusic ? 0 : 1.0;
-
-    if (trackId === 'lofi_beats' || trackId === 'lofi_chillhop') {
-      loopSec = 25.6;
-      tailSec = 2.6;
-    } else if (trackId === 'lofi_rhodes' || trackId === 'lofi_guitar' || trackId === 'felt_piano' || trackId === 'kalimba_flow') {
-      loopSec = (60 / 70) * 4 * 8;
-      tailSec = 2.8;
-    } else if (trackId === 'gamma_40' || trackId === 'alpha_10' || trackId === 'theta_6') {
-      loopSec = 16.0;
-      tailSec = 1.0;
-      crossfadeSec = 0.8;
-    }
-
+  async function renderAmbienceLayer(trackId) {
+    const sr = 22050;
+    const loopSec = 18.0;
+    const tailSec = 1.6;
+    const crossfadeSec = 1.2;
     const totalSec = loopSec + tailSec;
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const ctx = new OAC(2, Math.ceil(totalSec * sr), sr);
-    const rand = makeRng(trackId.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 17));
-
-    const JAZZ_C = [
-      [130.81, 246.94, 293.66, 329.63, 392.00],
-      [110.00, 196.00, 246.94, 261.63, 329.63],
-      [146.83, 220.00, 261.63, 329.63, 349.23],
-      [196.00, 246.94, 329.63, 349.23, 440.00],
-      [164.81, 246.94, 293.66, 392.00, 440.00],
-      [110.00, 196.00, 261.63, 329.63, 392.00],
-      [174.61, 220.00, 261.63, 329.63, 392.00],
-      [196.00, 261.63, 293.66, 349.23, 440.00]
-    ];
-
-    const JAZZ_F = [
-      [174.61, 220.00, 261.63, 329.63, 392.00],
-      [164.81, 196.00, 246.94, 293.66, 392.00],
-      [146.83, 220.00, 261.63, 329.63, 349.23],
-      [130.81, 196.00, 246.94, 293.66, 329.63],
-      [116.54, 174.61, 220.00, 261.63, 329.63],
-      [110.00, 196.00, 246.94, 261.63, 329.63],
-      [146.83, 220.00, 261.63, 329.63, 392.00],
-      [196.00, 246.94, 293.66, 349.23, 440.00]
-    ];
-
-    const PENTA_C = [523.25, 587.33, 659.25, 783.99, 880.00, 987.77, 1046.50];
 
     switch (trackId) {
-      case 'lofi_rhodes': {
-        const rack = buildMasterRack(ctx, { reverbWet: 0.38, delayWet: 0.18, warmth: 1.5, reverbSec: 2.2 });
-        const bar = loopSec / 8;
-        JAZZ_C.forEach((chord, bi) => {
-          const t0 = bi * bar;
-          chord.forEach((f, ni) => {
-            const strum = ni * (0.022 + rand() * 0.012);
-            const vel = (ni === 0 ? 0.16 : 0.115) * (0.9 + rand() * 0.18);
-            scheduleFmRhodes(ctx, rack.input, f, t0 + strum, bar * 0.96, vel, (ni - 2) * 0.18);
-          });
-          if (bi % 2 === 1) {
-            const gt = t0 + bar * 0.72;
-            scheduleFmRhodes(ctx, rack.input, chord[2], gt, bar * 0.32, 0.075, 0.25);
-            scheduleFmRhodes(ctx, rack.input, chord[4], gt + 0.025, bar * 0.32, 0.07, -0.25);
-          }
-          if (rand() > 0.35) {
-            const mt = t0 + bar * (0.35 + rand() * 0.35);
-            const nf = PENTA_C[Math.floor(rand() * PENTA_C.length)];
-            scheduleFmRhodes(ctx, rack.input, nf, mt, 1.8, 0.075, (rand() - 0.5) * 0.6);
-          }
-        });
-        addBgNoise(ctx, rack.dryBus, 'crackle', totalSec, 0.06, { type: 'bandpass', freq: 1900, Q: 0.9 }, 101);
-        break;
-      }
-
-      case 'lofi_beats':
-      case 'lofi_chillhop': {
-        const isChill = trackId === 'lofi_chillhop';
-        const rack = buildMasterRack(ctx, { reverbWet: 0.30, delayWet: 0.14, warmth: 1.65, reverbSec: 2.0 });
-        const bar = loopSec / 8;
-        const beat = bar / 4;
-        const eighth = beat / 2;
-        const swing = beat * 0.085;
-        const drumNoise = createNoiseBuf(ctx, 'pink', 1.8, isChill ? 55 : 44);
-        const chords = isChill ? JAZZ_F : JAZZ_C;
-
-        chords.forEach((chord, bi) => {
-          const t0 = bi * bar;
-          chord.forEach((f, ni) => {
-            const strum = ni * 0.018;
-            const v = (ni === 0 ? 0.15 : 0.105) * (0.92 + rand() * 0.14);
-            scheduleFmRhodes(ctx, rack.input, f, t0 + strum, bar * 0.92, v, (ni - 2) * 0.16);
-          });
-          const bassOsc = ctx.createOscillator();
-          const bassG = ctx.createGain();
-          bassOsc.type = 'sine';
-          bassOsc.frequency.setValueAtTime(chord[0] * 0.5, t0);
-          bassG.gain.setValueAtTime(0.0001, t0);
-          bassG.gain.linearRampToValueAtTime(0.22, t0 + 0.04);
-          bassG.gain.exponentialRampToValueAtTime(0.0001, t0 + bar * 0.95);
-          bassOsc.connect(bassG); bassG.connect(rack.dryBus);
-          bassOsc.start(t0); bassOsc.stop(t0 + bar);
-
-          scheduleKick(ctx, rack.dryBus, t0, 0.42);
-          scheduleKick(ctx, rack.dryBus, t0 + beat * 2.5 + swing * 0.4, 0.34);
-          if (bi % 2 === 1) scheduleKick(ctx, rack.dryBus, t0 + beat * 3.75, 0.22);
-
-          scheduleSnare(ctx, rack.input, drumNoise, t0 + beat * 1.0, 0.15);
-          scheduleSnare(ctx, rack.input, drumNoise, t0 + beat * 3.0, 0.16);
-
-          for (let e = 0; e < 8; e++) {
-            const ht = t0 + e * eighth + (e % 2 === 1 ? swing : 0);
-            const hv = e % 2 === 0 ? 0.045 : 0.028;
-            scheduleHat(ctx, rack.dryBus, drumNoise, ht, hv);
-          }
-
-          if (isChill && rand() > 0.3) {
-            const mf = PENTA_C[Math.floor(rand() * 5)];
-            scheduleFmRhodes(ctx, rack.input, mf, t0 + beat * 1.5 + swing, 1.4, 0.07, 0.3);
-          }
-        });
-        addBgNoise(ctx, rack.dryBus, 'crackle', totalSec, 0.055, { type: 'highpass', freq: 1100 }, 202);
-        break;
-      }
-
-      case 'lofi_guitar': {
-        const rack = buildMasterRack(ctx, { reverbWet: 0.40, delayWet: 0.22, warmth: 1.45, reverbSec: 2.2 });
-        const bar = loopSec / 8;
-        const beat = bar / 4;
-        JAZZ_F.forEach((chord, bi) => {
-          const t0 = bi * bar;
-          const pickOrder = [0, 2, 3, 4, 2, 3, 1, 4];
-          pickOrder.forEach((ci, step) => {
-            const pt = t0 + step * (beat * 0.5) + (step % 2 ? 0.02 : 0);
-            const freq = chord[ci % chord.length];
-            const vel = (step === 0 ? 0.24 : 0.16) * (0.88 + rand() * 0.2);
-            schedulePluck(ctx, rack.input, freq, pt, 2.4, vel, 0.44, (ci - 2) * 0.22, 300 + bi * 10 + step);
-          });
-        });
-        addBgNoise(ctx, rack.dryBus, 'brown', totalSec, 0.045, { type: 'lowpass', freq: 260 }, 303);
-        break;
-      }
-
-      case 'lofi_tape': {
-        const rack = buildMasterRack(ctx, { reverbWet: 0.48, delayWet: 0.2, warmth: 1.7, reverbSec: 2.4 });
-        const bar = loopSec / 8;
-        JAZZ_C.forEach((chord, bi) => {
-          schedulePadChord(ctx, rack.input, chord.slice(0, 4), bi * bar, bar * 1.05, 0.065, 580, 'triangle');
-        });
-        addBgNoise(ctx, rack.dryBus, 'crackle', totalSec, 0.08, { type: 'bandpass', freq: 1700, Q: 0.8 }, 404);
-        addBgNoise(ctx, rack.dryBus, 'pink', totalSec, 0.04, { type: 'lowpass', freq: 900 }, 405);
-        break;
-      }
-
-      case 'felt_piano': {
-        const rack = buildMasterRack(ctx, { reverbWet: 0.46, delayWet: 0.14, warmth: 1.25, reverbSec: 2.4 });
-        const bar = loopSec / 8;
-        JAZZ_F.forEach((chord, bi) => {
-          const t0 = bi * bar;
-          chord.slice(0, 4).forEach((f, ni) => {
-            scheduleFeltPiano(ctx, rack.input, f, t0 + ni * 0.032, bar * 1.15, (ni === 0 ? 0.18 : 0.125), (ni - 1.5) * 0.22);
-          });
-          [0.25, 0.5, 0.75].forEach((pos) => {
-            if (rand() > 0.48) {
-              const nf = PENTA_C[Math.floor(rand() * PENTA_C.length)];
-              scheduleFeltPiano(ctx, rack.input, nf, t0 + bar * pos, 2.2, 0.095 * (0.8 + rand() * 0.35), (rand() - 0.5) * 0.45);
-            }
-          });
-        });
-        break;
-      }
-
-      case 'kalimba_flow': {
-        const rack = buildMasterRack(ctx, { reverbWet: 0.42, delayWet: 0.28, delayL: 0.32, delayR: 0.48, delayFb: 0.36, warmth: 1.2 });
-        const bar = loopSec / 8;
-        const scale = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25];
-        const pat = [0, 3, 5, 4, 2, 6, 5, 3, 1, 4, 7, 5, 2, 4, 3, 1];
-        const totalSteps = 64;
-        const stepDur = loopSec / totalSteps;
-        for (let i = 0; i < totalSteps; i++) {
-          if (rand() > 0.22) {
-            const f = scale[pat[i % pat.length]];
-            const t = i * stepDur + (rand() - 0.5) * 0.012;
-            schedulePluck(ctx, rack.input, f, Math.max(0, t), 1.6, 0.18 * (0.85 + rand() * 0.25), 0.72, (i % 2 ? 0.32 : -0.32), 600 + i);
-          }
-          if (i % 8 === 0) {
-            scheduleFmRhodes(ctx, rack.input, JAZZ_C[Math.floor(i / 8) % 8][0], i * stepDur, bar * 0.9, 0.10, 0);
-          }
-        }
-        break;
-      }
-
-      case 'harp_mist': {
-        const rack = buildMasterRack(ctx, { reverbWet: 0.55, delayWet: 0.24, warmth: 1.15, reverbSec: 2.4 });
-        const bar = loopSec / 8;
-        JAZZ_C.forEach((chord, bi) => {
-          const t0 = bi * bar;
-          const arp = [chord[0], chord[1], chord[2], chord[3], chord[4], chord[2] * 2, chord[3] * 2, chord[1] * 2];
-          arp.forEach((f, idx) => {
-            const pt = t0 + idx * (bar / 8);
-            schedulePluck(ctx, rack.input, f, pt, 2.4, 0.145, 0.62, ((idx / 7) - 0.5) * 0.75, 700 + bi * 10 + idx);
-          });
-        });
-        break;
-      }
-
-      case 'cello_drift': {
-        const rack = buildMasterRack(ctx, { reverbWet: 0.52, delayWet: 0.12, warmth: 1.5, reverbSec: 2.4 });
-        const bar = loopSec / 8;
-        JAZZ_F.forEach((chord, bi) => {
-          const t0 = bi * bar;
-          schedulePadChord(ctx, rack.input, [chord[0] * 0.5, chord[0], chord[1]], t0, bar * 1.1, 0.06, 460, 'sawtooth');
-          chord.slice(2, 5).forEach((f, ni) => {
-            scheduleFeltPiano(ctx, rack.input, f, t0 + bar * 0.25 + ni * 0.04, bar * 0.85, 0.10, (ni - 1) * 0.3);
-          });
-        });
-        break;
-      }
-
-      case 'midnight_pad': {
-        const rack = buildMasterRack(ctx, { reverbWet: 0.56, delayWet: 0.16, warmth: 1.45, reverbSec: 2.4 });
-        const bar = loopSec / 4;
-        const prog = [
-          [110.00, 164.81, 220.00, 261.63, 329.63],
-          [87.31,  130.81, 174.61, 220.00, 261.63],
-          [130.81, 196.00, 246.94, 329.63, 392.00],
-          [98.00,  146.83, 196.00, 246.94, 293.66]
-        ];
-        prog.forEach((c, i) => {
-          schedulePadChord(ctx, rack.input, c, i * bar, bar * 1.15, 0.055, 620, 'sawtooth');
-        });
-        break;
-      }
-
-      case 'space_drift': {
-        const rack = buildMasterRack(ctx, { reverbWet: 0.60, delayWet: 0.22, warmth: 1.2, reverbSec: 2.4 });
-        const notes = [65.41, 98.00, 130.81, 196.00, 293.66, 392.00];
-        notes.forEach((f, i) => {
-          const osc = ctx.createOscillator();
-          const g = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.value = f;
-          const baseG = 0.085 / (1 + i * 0.28);
-          g.gain.value = baseG;
-          const cycles = 1 + (i % 3);
-          addOfflineLfo(ctx, cycles / loopSec, baseG * 0.45, g.gain, totalSec);
-          osc.connect(g);
-          g.connect(rack.input);
-          osc.start(0); osc.stop(totalSec);
-        });
-        break;
-      }
-
-      case 'gamma_40':
-      case 'alpha_10':
-      case 'theta_6': {
-        const cfg = trackId === 'gamma_40' ? { c: 220, b: 40 }
-          : trackId === 'alpha_10' ? { c: 192, b: 10 }
-          : { c: 160, b: 6 };
-        const merger = ctx.createChannelMerger(2);
-        const oL = ctx.createOscillator(), oR = ctx.createOscillator();
-        const gL = ctx.createGain(), gR = ctx.createGain();
-        oL.type = 'sine'; oR.type = 'sine';
-        oL.frequency.value = cfg.c;
-        oR.frequency.value = cfg.c + cfg.b;
-        gL.gain.value = 0.26; gR.gain.value = 0.26;
-        oL.connect(gL); oR.connect(gR);
-        gL.connect(merger, 0, 0); gR.connect(merger, 0, 1);
-        merger.connect(ctx.destination);
-        oL.start(0); oR.start(0);
-        oL.stop(totalSec); oR.stop(totalSec);
-        addBgNoise(ctx, ctx.destination, 'brown', totalSec, 0.14, { type: 'lowpass', freq: 320 }, 808);
-        break;
-      }
-
-      // ---------- AMBIENCE LAYER TRACKS ----------
       case 'light_rain':
         addBgNoise(ctx, ctx.destination, 'pink', totalSec, 0.42, [
           { type: 'highpass', freq: 580 }, { type: 'lowpass', freq: 4200 }
@@ -934,7 +564,7 @@ window.FocusAudio = (() => {
           { type: 'highpass', freq: 480 }, { type: 'lowpass', freq: 3200 }
         ], 41);
         addBgNoise(ctx, ctx.destination, 'brown', totalSec, 0.26, { type: 'lowpass', freq: 380 }, 42);
-        [3.2, 10.6].forEach((tt, idx) => {
+        [3.6, 12.2].forEach((tt, idx) => {
           const ts = ctx.createBufferSource();
           ts.buffer = createNoiseBuf(ctx, 'brown', 4.6, 50 + idx);
           const flt = ctx.createBiquadFilter();
@@ -951,14 +581,6 @@ window.FocusAudio = (() => {
         break;
       }
 
-      case 'forest_wind': {
-        const w = addBgNoise(ctx, ctx.destination, 'pink', totalSec, 0.38, { type: 'bandpass', freq: 520, Q: 1.8 }, 61);
-        addOfflineLfo(ctx, 2 / loopSec, 240, w.lastFilter.frequency, totalSec);
-        addOfflineLfo(ctx, 1 / loopSec, 0.14, w.gain.gain, totalSec);
-        addBgNoise(ctx, ctx.destination, 'brown', totalSec, 0.24, { type: 'lowpass', freq: 260 }, 62);
-        break;
-      }
-
       case 'ocean_waves': {
         const surf = addBgNoise(ctx, ctx.destination, 'pink', totalSec, 0.38, { type: 'lowpass', freq: 860 }, 71);
         addOfflineLfo(ctx, 2 / loopSec, 0.25, surf.gain.gain, totalSec);
@@ -967,88 +589,60 @@ window.FocusAudio = (() => {
         break;
       }
 
-      case 'creek_stream': {
-        const c1 = addBgNoise(ctx, ctx.destination, 'pink', totalSec, 0.34, { type: 'bandpass', freq: 1450, Q: 1.5 }, 81);
-        addOfflineLfo(ctx, 5 / loopSec, 340, c1.lastFilter.frequency, totalSec);
-        const c2 = addBgNoise(ctx, ctx.destination, 'white', totalSec, 0.12, { type: 'bandpass', freq: 3000, Q: 2.2 }, 82);
-        addOfflineLfo(ctx, 7 / loopSec, 0.05, c2.gain.gain, totalSec);
-        addBgNoise(ctx, ctx.destination, 'brown', totalSec, 0.20, { type: 'lowpass', freq: 340 }, 83);
+      case 'forest_wind': {
+        const w = addBgNoise(ctx, ctx.destination, 'pink', totalSec, 0.38, { type: 'bandpass', freq: 520, Q: 1.8 }, 61);
+        addOfflineLfo(ctx, 2 / loopSec, 240, w.lastFilter.frequency, totalSec);
+        addOfflineLfo(ctx, 1 / loopSec, 0.14, w.gain.gain, totalSec);
+        addBgNoise(ctx, ctx.destination, 'brown', totalSec, 0.24, { type: 'lowpass', freq: 260 }, 62);
         break;
       }
 
       case 'brown_noise':
-        addBgNoise(ctx, ctx.destination, 'brown', totalSec, 0.68, { type: 'lowpass', freq: 580 }, 91);
-        break;
-
-      case 'deep_brown':
-        addBgNoise(ctx, ctx.destination, 'brown', totalSec, 0.85, { type: 'lowpass', freq: 220 }, 92);
+        addBgNoise(ctx, ctx.destination, 'brown', totalSec, 0.72, { type: 'lowpass', freq: 440 }, 91);
         break;
 
       case 'pink_noise':
+      default:
         addBgNoise(ctx, ctx.destination, 'pink', totalSec, 0.55, { type: 'lowpass', freq: 2400 }, 93);
-        break;
-
-      case 'fan_hum': {
-        addBgNoise(ctx, ctx.destination, 'brown', totalSec, 0.50, { type: 'lowpass', freq: 420 }, 94);
-        addBgNoise(ctx, ctx.destination, 'pink', totalSec, 0.18, { type: 'bandpass', freq: 860, Q: 0.9 }, 95);
-        const motor = ctx.createOscillator();
-        const mg = ctx.createGain();
-        motor.type = 'sine'; motor.frequency.value = 112;
-        mg.gain.value = 0.04;
-        motor.connect(mg); mg.connect(ctx.destination);
-        motor.start(0); motor.stop(totalSec);
-        break;
-      }
-
-      case 'vinyl_crackle':
-        addBgNoise(ctx, ctx.destination, 'crackle', totalSec, 0.40, { type: 'bandpass', freq: 2050, Q: 0.85 }, 96);
-        addBgNoise(ctx, ctx.destination, 'brown', totalSec, 0.24, { type: 'lowpass', freq: 260 }, 97);
         break;
     }
 
     const rendered = await ctx.startRendering();
     const blob = wrapAndEncodeWav(rendered, Math.floor(loopSec * sr), Math.floor(crossfadeSec * sr));
-    return { blob, loopSec };
+    return { url: URL.createObjectURL(blob), loopSec };
   }
 
-  // ---------- MEDIA SESSION (ANDROID LOCK SCREEN CONTROLS) ----------
+  // ---------- MEDIA SESSION (LOCKSCREEN & NOTIFICATION CONTROLS) ----------
   function syncMediaSession() {
     if (!('mediaSession' in navigator)) return;
-    const mTrk = layers.music.trackId ? getTrack(layers.music.trackId) : null;
-    const aTrk = layers.ambience.trackId ? getTrack(layers.ambience.trackId) : null;
-    const parts = [];
-    if (mTrk) parts.push(mTrk.name);
-    if (aTrk) parts.push(aTrk.name);
-
-    const anyAudible = (!layers.music.el.paused && Boolean(layers.music.blobUrl)) ||
-      (!layers.ambience.el.paused && Boolean(layers.ambience.blobUrl));
-
-    if (parts.length === 0) {
+    const activeSlots = ['music', 'amb1', 'amb2'].filter((s) => Boolean(layers[s].trackId));
+    if (activeSlots.length === 0) {
       navigator.mediaSession.playbackState = 'none';
       try { navigator.mediaSession.metadata = null; } catch (_) {}
       return;
     }
 
+    const trks = activeSlots.map((s) => getTrack(layers[s].trackId)).filter(Boolean);
+    const title = trks.map((t) => t.name).join(' + ');
+    const primaryGenre = trks[0] ? (getGenre(trks[0].genre)?.name || 'Study Soundscapes') : 'Study Soundscapes';
+
+    const anyAudible = activeSlots.some((s) => !layers[s].el.paused && Boolean(layers[s].srcUrl));
     const art = getArtworkPng();
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: parts.join(' + '),
+        title,
         artist: 'Focus OS',
-        album: 'Offline Study Soundscapes',
+        album: primaryGenre,
         artwork: art ? [{ src: art, sizes: '192x192', type: 'image/png' }] : []
       });
     } catch (_) {}
 
     navigator.mediaSession.playbackState = anyAudible && !paused ? 'playing' : 'paused';
 
-    const dur = Math.max(layers.music.loopSec || 0, layers.ambience.loopSec || 0);
+    const dur = Math.max(...activeSlots.map((s) => layers[s].loopSec || 0));
     if (dur > 0 && navigator.mediaSession.setPositionState) {
       try {
-        navigator.mediaSession.setPositionState({
-          duration: dur,
-          playbackRate: 1.0,
-          position: 0
-        });
+        navigator.mediaSession.setPositionState({ duration: dur, playbackRate: 1.0, position: 0 });
       } catch (_) {}
     }
 
@@ -1062,6 +656,7 @@ window.FocusAudio = (() => {
     setHandler('previoustrack', () => { if (onSkipCb) onSkipCb(-1); else skipTrack(-1); });
   }
 
+  // ---------- LAYER PLAYBACK HELPERS ----------
   function primeLayer(L) {
     try {
       L.el.muted = true;
@@ -1074,17 +669,25 @@ window.FocusAudio = (() => {
     } catch (_) {}
   }
 
-  function clearLayer(layerName) {
-    const L = layers[layerName];
+  function releaseLayerUrl(L) {
+    if (L.isTempObjectUrl && L.srcUrl) {
+      try { URL.revokeObjectURL(L.srcUrl); } catch (_) {}
+    }
+    L.srcUrl = null;
+    L.isTempObjectUrl = false;
+  }
+
+  function clearLayer(slotName) {
+    const L = layers[slotName];
     if (!L) return;
     L.reqToken++;
     L.rendering = false;
     L.trackId = null;
-    L.blobUrl = null;
     L.loopSec = 0;
     try { L.el.pause(); } catch (_) {}
     L.el.removeAttribute('src');
     try { L.el.load(); } catch (_) {}
+    releaseLayerUrl(L);
   }
 
   function waitForAudioReady(el) {
@@ -1102,17 +705,19 @@ window.FocusAudio = (() => {
       el.addEventListener('canplay', finish, { once: true });
       el.addEventListener('loadeddata', finish, { once: true });
       el.addEventListener('error', finish, { once: true });
-      setTimeout(finish, 1200);
+      setTimeout(finish, 1800);
     });
   }
 
-  async function playRenderedEntry(L, entry) {
-    L.blobUrl = entry.url;
-    L.loopSec = entry.loopSec;
+  async function startSlotUrl(L, url, isTemp, loopSec) {
+    releaseLayerUrl(L);
+    L.srcUrl = url;
+    L.isTempObjectUrl = isTemp;
+    L.loopSec = loopSec;
     L.rendering = false;
 
     try { L.el.pause(); } catch (_) {}
-    L.el.src = entry.url;
+    L.el.src = url;
     L.el.loop = true;
     L.el.muted = false;
     L.el.volume = L.volume;
@@ -1124,8 +729,7 @@ window.FocusAudio = (() => {
       try {
         await L.el.play();
         lastError = '';
-      } catch (err) {
-        // Never fake playback silently: mark paused so user can 1-tap Resume with fresh gesture
+      } catch (_) {
         paused = true;
         lastError = 'Tap Resume to start audio';
       }
@@ -1134,59 +738,75 @@ window.FocusAudio = (() => {
     notify();
   }
 
-  async function toggleTrack(trackId) {
-    const trk = getTrack(trackId);
-    if (!trk) return null;
-    const L = layers[trk.layer];
-    lastError = '';
+  function findAmbienceSlot(trackId) {
+    if (layers.amb1.trackId === trackId) return 'amb1';
+    if (layers.amb2.trackId === trackId) return 'amb2';
+    return null;
+  }
 
-    // Tap active playing track -> stop that layer
-    if (L.trackId === trackId && !paused && !L.rendering) {
-      clearLayer(trk.layer);
-      if (!layers.music.trackId && !layers.ambience.trackId) paused = false;
-      syncMediaSession();
-      notify();
-      return null;
-    }
+  function chooseAmbienceSlot() {
+    if (!layers.amb1.trackId) return 'amb1';
+    if (!layers.amb2.trackId) return 'amb2';
+    return 'amb2'; // Both slots occupied -> replace second slot
+  }
 
-    // Tap active paused track -> resume immediately inside gesture!
-    if (L.trackId === trackId && paused && L.blobUrl) {
-      resume();
-      return trackId;
-    }
-
-    // Instant play from LRU cache (zero render delay, 100% inside click gesture!)
-    const cached = blobCache.get(trackId);
-    if (cached) {
-      L.reqToken++;
-      L.trackId = trackId;
-      paused = false;
-      await playRenderedEntry(L, cached);
-      return trackId;
-    }
-
-    // Synchronously unlock <audio> element with valid 100ms silent WAV inside click gesture
+  async function playMusicInSlot(trk) {
+    const L = layers.music;
     primeLayer(L);
-
     const token = ++L.reqToken;
-    L.trackId = trackId;
+    L.trackId = trk.id;
     L.rendering = true;
     paused = false;
+    lastError = '';
     notify();
 
     try {
-      const { blob, loopSec } = await renderTrack(trackId);
-      if (token !== L.reqToken) return null;
-
-      const url = URL.createObjectURL(blob);
-      const entry = { url, loopSec };
-      cachePut(trackId, entry);
-
-      await playRenderedEntry(L, entry);
-      return trackId;
-    } catch (err) {
+      const { url, isTemp } = await resolveMusicPlayableUrl(trk);
+      if (token !== L.reqToken) {
+        if (isTemp) URL.revokeObjectURL(url);
+        return null;
+      }
+      await startSlotUrl(L, url, isTemp, 38);
+      return trk.id;
+    } catch (_) {
       if (token === L.reqToken) {
-        clearLayer(trk.layer);
+        clearLayer('music');
+        lastError = 'Could not load track';
+        notify();
+      }
+      return null;
+    }
+  }
+
+  async function playAmbienceInSlot(slotName, trk) {
+    const L = layers[slotName];
+    const cached = ambBlobCache.get(trk.id);
+    if (cached) {
+      L.reqToken++;
+      L.trackId = trk.id;
+      paused = false;
+      lastError = '';
+      await startSlotUrl(L, cached.url, false, cached.loopSec);
+      return trk.id;
+    }
+
+    primeLayer(L);
+    const token = ++L.reqToken;
+    L.trackId = trk.id;
+    L.rendering = true;
+    paused = false;
+    lastError = '';
+    notify();
+
+    try {
+      const entry = await renderAmbienceLayer(trk.id);
+      ambBlobCache.set(trk.id, entry);
+      if (token !== L.reqToken) return null;
+      await startSlotUrl(L, entry.url, false, entry.loopSec);
+      return trk.id;
+    } catch (_) {
+      if (token === L.reqToken) {
+        clearLayer(slotName);
         lastError = 'Audio render error';
         notify();
       }
@@ -1194,9 +814,86 @@ window.FocusAudio = (() => {
     }
   }
 
+  async function toggleTrack(trackId) {
+    const trk = getTrack(trackId);
+    if (!trk) return null;
+    lastError = '';
+
+    if (trk.layer === 'music') {
+      const L = layers.music;
+      if (L.trackId === trackId && !paused && !L.rendering) {
+        clearLayer('music');
+        if (!anyTrackSelected()) paused = false;
+        syncMediaSession();
+        notify();
+        return null;
+      }
+      if (L.trackId === trackId && paused && L.srcUrl) {
+        resume();
+        return trackId;
+      }
+      return playMusicInSlot(trk);
+    }
+
+    // Ambience layer (up to 2 simultaneous!)
+    const existingSlot = findAmbienceSlot(trackId);
+    if (existingSlot) {
+      const L = layers[existingSlot];
+      if (!paused && !L.rendering) {
+        clearLayer(existingSlot);
+        if (!anyTrackSelected()) paused = false;
+        syncMediaSession();
+        notify();
+        return null;
+      }
+      if (paused && L.srcUrl) {
+        resume();
+        return trackId;
+      }
+      return trackId;
+    }
+    const targetSlot = chooseAmbienceSlot();
+    return playAmbienceInSlot(targetSlot, trk);
+  }
+
+  async function applyMix(mix) {
+    if (!mix) return;
+    lastError = '';
+    paused = false;
+
+    const targetMusic = mix.musicId ? getTrack(mix.musicId) : null;
+    const targetAmbIds = Array.isArray(mix.ambIds)
+      ? mix.ambIds.filter((id) => Boolean(getTrack(id))).slice(0, 2)
+      : [];
+
+    if (typeof mix.musicVol === 'number') setLayerVolume('music', mix.musicVol);
+    if (Array.isArray(mix.ambVols)) {
+      if (typeof mix.ambVols[0] === 'number') setLayerVolume('amb1', mix.ambVols[0]);
+      if (typeof mix.ambVols[1] === 'number') setLayerVolume('amb2', mix.ambVols[1]);
+    }
+
+    const jobs = [];
+    if (targetMusic) jobs.push(playMusicInSlot(targetMusic));
+    else clearLayer('music');
+
+    if (targetAmbIds[0]) jobs.push(playAmbienceInSlot('amb1', getTrack(targetAmbIds[0])));
+    else clearLayer('amb1');
+
+    if (targetAmbIds[1]) jobs.push(playAmbienceInSlot('amb2', getTrack(targetAmbIds[1])));
+    else clearLayer('amb2');
+
+    await Promise.all(jobs);
+    syncMediaSession();
+    notify();
+  }
+
+  function anyTrackSelected() {
+    return Boolean(layers.music.trackId || layers.amb1.trackId || layers.amb2.trackId);
+  }
+
   function pause() {
     paused = true;
-    ['music', 'ambience'].forEach((k) => {
+    ['music', 'amb1', 'amb2'].forEach((k) => {
       if (layers[k].trackId) {
         try { layers[k].el.pause(); } catch (_) {}
       }
@@ -1208,9 +905,9 @@ window.FocusAudio = (() => {
   function resume() {
     paused = false;
     lastError = '';
-    ['music', 'ambience'].forEach((k) => {
+    ['music', 'amb1', 'amb2'].forEach((k) => {
       const L = layers[k];
-      if (L.trackId && L.blobUrl) {
+      if (L.trackId && L.srcUrl) {
         L.el.muted = false;
         L.el.volume = L.volume;
         L.el.play().then(() => {
@@ -1227,17 +924,18 @@ window.FocusAudio = (() => {
     notify();
   }
 
-  function stopLayer(layerName) {
-    clearLayer(layerName);
+  function stopLayer(slotName) {
+    clearLayer(slotName);
     lastError = '';
-    if (!layers.music.trackId && !layers.ambience.trackId) paused = false;
+    if (!anyTrackSelected()) paused = false;
     syncMediaSession();
     notify();
   }
 
   function stopAll() {
     clearLayer('music');
-    clearLayer('ambience');
+    clearLayer('amb1');
+    clearLayer('amb2');
     paused = false;
     lastError = '';
     syncMediaSession();
@@ -1245,35 +943,43 @@ window.FocusAudio = (() => {
   }
 
   function skipTrack(delta) {
-    const activeLayer = layers.music.trackId ? 'music' : (layers.ambience.trackId ? 'ambience' : 'music');
-    const pool = TRACKS.filter((t) => t.layer === activeLayer);
+    const pool = TRACKS.filter((t) => t.layer === 'music');
     if (pool.length === 0) return;
-    const curId = layers[activeLayer].trackId;
+    const curId = layers.music.trackId;
     const idx = pool.findIndex((t) => t.id === curId);
     const next = pool[(idx + delta + pool.length) % pool.length];
-    if (next) toggleTrack(next.id);
+    if (next) playMusicInSlot(next);
   }
 
-  function setLayerVolume(layerName, val) {
-    const L = layers[layerName];
+  function setLayerVolume(slotName, val) {
+    const L = layers[slotName];
     if (!L) return;
     L.volume = Math.min(1, Math.max(0, Number(val)));
-    if (L.blobUrl && !L.rendering) {
+    if (L.srcUrl && !L.rendering) {
       L.el.volume = L.volume;
     }
   }
 
   function getState() {
+    const activeIds = [layers.music.trackId, layers.amb1.trackId, layers.amb2.trackId].filter(Boolean);
     return {
       paused,
       error: lastError,
       musicId: layers.music.trackId,
-      ambienceId: layers.ambience.trackId,
+      amb1Id: layers.amb1.trackId,
+      amb2Id: layers.amb2.trackId,
+      ambienceId: layers.amb1.trackId || layers.amb2.trackId,
       musicRendering: layers.music.rendering,
-      ambienceRendering: layers.ambience.rendering,
+      amb1Rendering: layers.amb1.rendering,
+      amb2Rendering: layers.amb2.rendering,
       musicVol: layers.music.volume,
-      ambienceVol: layers.ambience.volume,
-      anyActive: Boolean(layers.music.trackId || layers.ambience.trackId)
+      amb1Vol: layers.amb1.volume,
+      amb2Vol: layers.amb2.volume,
+      activeCount: activeIds.length,
+      activeIds,
+      anyActive: activeIds.length > 0,
+      anyRendering: layers.music.rendering || layers.amb1.rendering || layers.amb2.rendering,
+      cachedCount: cachedIds.size
     };
   }
 
@@ -1285,11 +991,19 @@ window.FocusAudio = (() => {
     onSkipCb = cb;
   }
 
+  // Hydrate offline cache status asynchronously
+  refreshCacheStatus();
+
   return {
+    AUDIO_CACHE_NAME,
     GENRES,
     TRACKS,
+    STREAM_PRESETS,
     getTrack,
+    getGenre,
+    parseStreamUrl,
     toggleTrack,
+    applyMix,
     play: toggleTrack,
     pause,
     resume,
@@ -1298,6 +1012,12 @@ window.FocusAudio = (() => {
     stop: stopAll,
     skipTrack,
     setLayerVolume,
+    isCached,
+    isCaching,
+    cacheTrack,
+    uncacheTrack,
+    toggleOfflineCache,
+    refreshCacheStatus,
     getState,
     onChange,
     setSkipHandler
