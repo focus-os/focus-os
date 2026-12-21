@@ -1,15 +1,18 @@
-const CACHE_NAME = 'focus-os-v12';
+const CACHE_NAME = 'focus-os-v11';
+const AUDIO_CACHE_NAME = 'focus-os-audio-v1';
+
+// Core app shell only — MP3 tracks stay out of initial precache and live in AUDIO_CACHE_NAME
 const ASSETS = [
   './',
   './index.html',
   './styles.css?v=11',
-  './icons.js?v=10',
+  './icons.js?v=11',
   './db.js?v=11',
-  './audio.js?v=12',
-  './stats-day.js?v=10',
-  './stats-macro.js?v=10',
-  './stats-extra.js?v=10',
-  './app.js?v=12',
+  './audio.js?v=11',
+  './stats-day.js?v=11',
+  './stats-macro.js?v=11',
+  './stats-extra.js?v=11',
+  './app.js?v=11',
   './studycon-knight.webp?v=8',
   './studycon-general.webp?v=8',
   './studycon-hamster-white.webp?v=8',
@@ -35,20 +38,74 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
+  const keep = new Set([CACHE_NAME, AUDIO_CACHE_NAME]);
   e.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => !keep.has(k)).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();
 });
 
-// Network-First: always fetch latest files when online, fall back to cache when offline
+function buildRangeResponse(fullBuf, rangeHeader, contentType) {
+  const total = fullBuf.byteLength;
+  const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader || '');
+  if (!match) {
+    return new Response(fullBuf, {
+      status: 200,
+      headers: {
+        'Content-Type': contentType || 'audio/mpeg',
+        'Content-Length': String(total),
+        'Accept-Ranges': 'bytes'
+      }
+    });
+  }
+  const start = match[1] ? parseInt(match[1], 10) : 0;
+  const end = match[2] ? Math.min(total - 1, parseInt(match[2], 10)) : total - 1;
+  if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= total) {
+    return new Response(null, {
+      status: 416,
+      headers: { 'Content-Range': `bytes */${total}` }
+    });
+  }
+  const slice = fullBuf.slice(start, end + 1);
+  return new Response(slice, {
+    status: 206,
+    headers: {
+      'Content-Type': contentType || 'audio/mpeg',
+      'Content-Length': String(slice.byteLength),
+      'Content-Range': `bytes ${start}-${end}/${total}`,
+      'Accept-Ranges': 'bytes'
+    }
+  });
+}
+
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const reqUrl = new URL(e.request.url);
   if (reqUrl.origin !== self.location.origin) return;
 
+  // Smart offline audio cache: Cache-First from dedicated focus-os-audio-v1 store
+  if (reqUrl.pathname.includes('/assets/audio/') && reqUrl.pathname.endsWith('.mp3')) {
+    e.respondWith(
+      caches.open(AUDIO_CACHE_NAME).then(async (cache) => {
+        const cleanUrl = `${reqUrl.origin}${reqUrl.pathname}`;
+        const cached = (await cache.match(cleanUrl)) || (await cache.match(e.request, { ignoreSearch: true }));
+        if (cached) {
+          const rangeHeader = e.request.headers.get('range');
+          if (rangeHeader) {
+            const buf = await cached.arrayBuffer();
+            return buildRangeResponse(buf, rangeHeader, cached.headers.get('content-type'));
+          }
+          return cached;
+        }
+        return fetch(e.request);
+      })
+    );
+    return;
+  }
+
+  // Network-First for app shell: always fetch latest files when online, fall back to cache offline
   e.respondWith(
     fetch(e.request)
       .then((res) => {
