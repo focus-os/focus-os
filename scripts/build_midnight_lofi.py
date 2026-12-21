@@ -160,7 +160,7 @@ CHORD_TYPES = {
     "sus2":    [0, 2, 7, 12, 14],
 }
 
-# 27 genuinely distinct original tracks:
+# 8 curated original Late-Night Lo-Fi tracks:
 # (id, title, key_label, root_pc, bpm, bars, prog_A, prog_B, keys_gm, lead_gm, bass_gm, pad_gm, groove, swing, snare_lag_ms, lpf_hz, warmth_db, stereo_m, tags)
 # Each prog entry is (root_offset_semitones, chord_type)
 MIDNIGHT_SPECS = [
@@ -170,62 +170,6 @@ MIDNIGHT_SPECS = [
         [(2, "m9"), (7, "9sus4"), (0, "maj9"), (5, "m6")],
         4, 73, 33, 89, "lazy_bap", 0.095, 28, 4200, -39, 1.22,
         ["rhodes", "flute", "borrowed-iv", "late-night"],
-    ),
-    (
-        "midnight_amber_desk", "Amber Desk Lamp", "D minor", "D", 72, 32,
-        [(0, "m9"), (5, "m9"), (10, "dom9"), (8, "maj7")],
-        [(5, "m9"), (10, "9sus4"), (3, "maj9"), (7, "7sus4")],
-        5, 28, 32, 91, "swung_rim", 0.11, 24, 4400, -40, 1.20,
-        ["wurlitzer", "guitar", "upright", "jazzy"],
-    ),
-    (
-        "midnight_warm_tea", "Warm Tea & Margins", "G major", "G", 70, 32,
-        [(0, "maj9"), (5, "m9"), (4, "m7"), (2, "sus2")],
-        [(9, "m9"), (5, "m6"), (4, "m9"), (7, "9sus4")],
-        0, 11, 32, 89, "soft_brush", 0.085, 26, 4000, -41, 1.24,
-        ["felt-piano", "vibraphone", "warm", "cozy"],
-    ),
-    (
-        "midnight_sodium_street", "Sodium Streetlight", "E♭ major", "Eb", 74, 32,
-        [(0, "maj9"), (9, "m9"), (5, "m6"), (7, "9sus4")],
-        [(5, "maj9"), (4, "m7"), (9, "m9"), (7, "dom9")],
-        4, 89, 38, 90, "double_kick", 0.09, 30, 4100, -38, 1.26,
-        ["rhodes", "synth-bass", "analog", "midnight"],
-    ),
-    (
-        "midnight_notebook_ink", "Notebook Ink", "C minor", "C", 66, 30,
-        [(0, "m9"), (5, "m9"), (8, "maj7"), (7, "7sus4")],
-        [(3, "maj9"), (8, "maj9"), (5, "m11"), (7, "7sus4")],
-        0, 24, 33, 89, "halftime_brush", 0.08, 32, 3900, -40, 1.20,
-        ["felt-piano", "nylon", "slow", "study"],
-    ),
-    (
-        "midnight_paper_lantern", "Paper Lantern", "A major", "A", 76, 32,
-        [(0, "maj9"), (9, "m9"), (5, "m6"), (7, "dom9")],
-        [(2, "m9"), (9, "m9"), (5, "m6"), (7, "9sus4")],
-        11, 4, 32, 91, "triplet_hat", 0.125, 22, 4600, -42, 1.22,
-        ["vibraphone", "rhodes", "swing", "lantern"],
-    ),
-    (
-        "midnight_last_train", "Last Train Home", "B♭ major", "Bb", 78, 32,
-        [(0, "maj9"), (5, "m9"), (4, "m7"), (7, "9sus4")],
-        [(9, "m9"), (2, "m9"), (5, "m6"), (7, "dom9")],
-        5, 28, 32, 89, "pocket_bap", 0.10, 27, 4500, -39, 1.21,
-        ["wurlitzer", "jazz-guitar", "chillhop", "night"],
-    ),
-    (
-        "midnight_velvet_vinyl", "Velvet Vinyl Dust", "F♯ minor", "F#", 69, 32,
-        [(0, "m9"), (5, "m9"), (8, "maj7"), (7, "7sus4")],
-        [(3, "maj9"), (10, "dom9"), (5, "m9"), (7, "7sus4")],
-        4, 91, 38, 89, "dusty_sparse", 0.085, 34, 3850, -37, 1.25,
-        ["rhodes", "vinyl", "analog-pad", "deep"],
-    ),
-    (
-        "midnight_ceiling_fan", "Slow Ceiling Fan", "D♭ major", "Db", 67, 30,
-        [(0, "maj9"), (9, "m9"), (5, "m6"), (7, "dom9")],
-        [(4, "m7"), (9, "m9"), (5, "m6"), (7, "9sus4")],
-        0, 75, 33, 89, "lazy_brush", 0.075, 31, 4050, -39, 1.23,
-        ["felt-piano", "pan-flute", "calm", "slow"],
     ),
     (
         "midnight_blue_margin", "Blue Highlighter", "E minor", "E", 75, 32,
@@ -242,46 +186,11 @@ MIDNIGHT_SPECS = [
         ["vibraphone", "nylon", "balcony", "breeze"],
     ),
     (
-        "midnight_library_aisle", "Empty Library Aisle", "A♭ major", "Ab", 73, 32,
-        [(0, "maj9"), (9, "m9"), (5, "m6"), (7, "dom9")],
-        [(2, "m9"), (5, "m6"), (0, "6/9"), (7, "9sus4")],
-        4, 71, 32, 89, "mellow_bap", 0.09, 29, 4150, -40, 1.24,
-        ["rhodes", "clarinet", "library", "warm"],
-    ),
-    (
-        "midnight_side_b_flip", "Side B Flip", "G minor", "G", 80, 32,
-        [(0, "m9"), (5, "m9"), (8, "maj7"), (7, "7sus4")],
-        [(10, "maj9"), (5, "m9"), (3, "maj7"), (7, "7sus4")],
-        5, 28, 33, 90, "classic_bap", 0.115, 23, 4900, -38, 1.22,
-        ["wurlitzer", "guitar", "cassette", "headnod"],
-    ),
-    (
         "midnight_fog_glass", "Fog on the Glass", "B minor", "B", 70, 32,
         [(0, "m9"), (5, "m9"), (8, "maj7"), (7, "7sus4")],
         [(5, "m11"), (3, "maj9"), (8, "maj9"), (7, "7sus4")],
         0, 89, 32, 91, "sleepy_brush", 0.07, 33, 3850, -39, 1.26,
         ["felt-piano", "pad", "fog", "nocturnal"],
-    ),
-    (
-        "midnight_chalk_dust", "Chalk Dust & Quiet", "D major", "D", 77, 32,
-        [(0, "maj9"), (5, "m6"), (4, "m7"), (2, "sus2")],
-        [(9, "m9"), (5, "maj9"), (5, "m6"), (7, "9sus4")],
-        24, 73, 33, 89, "crisp_rim", 0.10, 21, 5000, -42, 1.20,
-        ["nylon", "flute", "acoustic", "study"],
-    ),
-    (
-        "midnight_porch_sway", "Porch Light Sway", "B♭ minor", "Bb", 68, 30,
-        [(0, "m9"), (5, "m9"), (8, "maj7"), (7, "7sus4")],
-        [(3, "maj9"), (8, "maj9"), (10, "dom9"), (7, "7sus4")],
-        4, 11, 38, 89, "sub_pocket", 0.09, 30, 3950, -39, 1.25,
-        ["rhodes", "vibraphone", "synth-bass", "deep"],
-    ),
-    (
-        "midnight_attic_tape", "Attic Reel Tape", "E major", "E", 74, 32,
-        [(0, "maj9"), (9, "m9"), (5, "m6"), (7, "9sus4")],
-        [(4, "m7"), (9, "m9"), (2, "m9"), (7, "dom9")],
-        5, 8, 32, 90, "warm_brush", 0.095, 27, 4300, -38, 1.22,
-        ["wurlitzer", "celesta", "reel", "nostalgic"],
     ),
     (
         "midnight_neon_puddle", "Neon Puddle", "A minor", "A", 82, 36,
@@ -291,32 +200,11 @@ MIDNIGHT_SPECS = [
         ["rhodes", "jazz-guitar", "chillhop", "rain"],
     ),
     (
-        "midnight_thermos_steam", "Thermos Steam", "F minor", "F", 71, 32,
-        [(0, "m9"), (5, "m9"), (8, "maj7"), (7, "7sus4")],
-        [(8, "maj9"), (3, "maj9"), (5, "m9"), (7, "7sus4")],
-        0, 71, 32, 91, "halftime_pocket", 0.085, 31, 4100, -40, 1.24,
-        ["felt-piano", "clarinet", "cozy", "warm"],
-    ),
-    (
         "midnight_graph_paper", "Graph Paper Calm", "G♭ major", "Gb", 73, 32,
         [(0, "maj9"), (9, "m9"), (5, "m6"), (7, "9sus4")],
         [(5, "maj9"), (4, "m7"), (9, "m9"), (7, "dom9")],
         24, 89, 33, 90, "laidback_hat", 0.09, 26, 4600, -41, 1.23,
         ["nylon", "analog-pad", "math", "calm"],
-    ),
-    (
-        "midnight_dim_hallway", "Dim Hallway", "E♭ minor", "Eb", 66, 30,
-        [(0, "m9"), (5, "m9"), (8, "maj7"), (7, "7sus4")],
-        [(5, "m11"), (8, "maj9"), (3, "maj9"), (7, "7sus4")],
-        11, 73, 38, 91, "sparse_brush", 0.075, 35, 3800, -39, 1.27,
-        ["vibraphone", "flute", "ambient-lofi", "late"],
-    ),
-    (
-        "midnight_wool_blanket", "Wool Blanket", "F major", "F", 79, 32,
-        [(0, "maj9"), (5, "m6"), (4, "m7"), (2, "sus2")],
-        [(9, "m9"), (5, "maj9"), (5, "m6"), (7, "9sus4")],
-        5, 24, 32, 89, "cozy_bap", 0.12, 24, 4750, -40, 1.20,
-        ["wurlitzer", "nylon", "warm", "cozy"],
     ),
     (
         "midnight_coffee_ring", "Coffee Ring Stain", "A♭ minor", "Ab", 72, 32,
@@ -326,32 +214,11 @@ MIDNIGHT_SPECS = [
         ["rhodes", "pan-flute", "coffee", "study"],
     ),
     (
-        "midnight_two_am_glow", "2 AM Screen Glow", "B major", "B", 76, 32,
-        [(0, "maj9"), (9, "m9"), (5, "m6"), (7, "9sus4")],
-        [(2, "m9"), (9, "m9"), (5, "m6"), (7, "dom9")],
-        0, 11, 32, 91, "dusty_snare", 0.09, 25, 4450, -40, 1.24,
-        ["felt-piano", "vibraphone", "late-night", "desk"],
-    ),
-    (
-        "midnight_loose_leaf", "Loose-Leaf Notes", "C♯ minor", "C#", 81, 36,
-        [(0, "m9"), (5, "m9"), (8, "maj9"), (7, "7sus4")],
-        [(5, "m9"), (10, "dom9"), (3, "maj9"), (7, "7sus4")],
-        5, 28, 33, 89, "crisp_swing", 0.13, 21, 5150, -41, 1.20,
-        ["wurlitzer", "jazz-guitar", "notes", "groove"],
-    ),
-    (
         "midnight_rooftop_breeze", "Rooftop Breeze", "D major", "D", 83, 36,
         [(0, "maj9"), (9, "m9"), (5, "m6"), (7, "dom9")],
         [(4, "m7"), (5, "maj9"), (5, "m6"), (7, "9sus4")],
         4, 8, 32, 90, "upbeat_chillhop", 0.105, 22, 5350, -42, 1.22,
         ["rhodes", "celesta", "rooftop", "breeze"],
-    ),
-    (
-        "midnight_first_light", "Before First Light", "G major", "G", 84, 36,
-        [(0, "maj9"), (9, "m9"), (5, "m6"), (2, "sus2")],
-        [(5, "maj9"), (4, "m7"), (5, "m6"), (7, "9sus4")],
-        0, 73, 33, 89, "sunrise_groove", 0.095, 23, 5450, -42, 1.23,
-        ["felt-piano", "flute", "dawn", "focus"],
     ),
 ]
 

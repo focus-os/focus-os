@@ -133,134 +133,6 @@
       ]
     },
     {
-      "id": "midnight_amber_desk",
-      "title": "Amber Desk Lamp",
-      "genre": "midnight",
-      "bpm": 72,
-      "key": "D minor",
-      "durationSec": 104.21,
-      "src": "./assets/audio/midnight/midnight_amber_desk.opus",
-      "sub": "D minor \u00b7 72 BPM \u00b7 Wurlitzer & guitar",
-      "tags": [
-        "wurlitzer",
-        "guitar",
-        "upright",
-        "jazzy"
-      ]
-    },
-    {
-      "id": "midnight_warm_tea",
-      "title": "Warm Tea & Margins",
-      "genre": "midnight",
-      "bpm": 70,
-      "key": "G major",
-      "durationSec": 107.31,
-      "src": "./assets/audio/midnight/midnight_warm_tea.opus",
-      "sub": "G major \u00b7 70 BPM \u00b7 Felt Piano & vibraphone",
-      "tags": [
-        "felt-piano",
-        "vibraphone",
-        "warm",
-        "cozy"
-      ]
-    },
-    {
-      "id": "midnight_sodium_street",
-      "title": "Sodium Streetlight",
-      "genre": "midnight",
-      "bpm": 74,
-      "key": "E\u266d major",
-      "durationSec": 101.31,
-      "src": "./assets/audio/midnight/midnight_sodium_street.opus",
-      "sub": "E\u266d major \u00b7 74 BPM \u00b7 Rhodes & synth bass",
-      "tags": [
-        "rhodes",
-        "synth-bass",
-        "analog",
-        "midnight"
-      ]
-    },
-    {
-      "id": "midnight_notebook_ink",
-      "title": "Notebook Ink",
-      "genre": "midnight",
-      "bpm": 66,
-      "key": "C minor",
-      "durationSec": 106.61,
-      "src": "./assets/audio/midnight/midnight_notebook_ink.opus",
-      "sub": "C minor \u00b7 66 BPM \u00b7 Felt Piano & nylon",
-      "tags": [
-        "felt-piano",
-        "nylon",
-        "slow",
-        "study"
-      ]
-    },
-    {
-      "id": "midnight_paper_lantern",
-      "title": "Paper Lantern",
-      "genre": "midnight",
-      "bpm": 76,
-      "key": "A major",
-      "durationSec": 98.61,
-      "src": "./assets/audio/midnight/midnight_paper_lantern.opus",
-      "sub": "A major \u00b7 76 BPM \u00b7 Vibraphone & rhodes",
-      "tags": [
-        "vibraphone",
-        "rhodes",
-        "swing",
-        "lantern"
-      ]
-    },
-    {
-      "id": "midnight_last_train",
-      "title": "Last Train Home",
-      "genre": "midnight",
-      "bpm": 78,
-      "key": "B\u266d major",
-      "durationSec": 96.01,
-      "src": "./assets/audio/midnight/midnight_last_train.opus",
-      "sub": "B\u266d major \u00b7 78 BPM \u00b7 Wurlitzer & jazz guitar",
-      "tags": [
-        "wurlitzer",
-        "jazz-guitar",
-        "chillhop",
-        "night"
-      ]
-    },
-    {
-      "id": "midnight_velvet_vinyl",
-      "title": "Velvet Vinyl Dust",
-      "genre": "midnight",
-      "bpm": 69,
-      "key": "F\u266f minor",
-      "durationSec": 108.91,
-      "src": "./assets/audio/midnight/midnight_velvet_vinyl.opus",
-      "sub": "F\u266f minor \u00b7 69 BPM \u00b7 Rhodes & vinyl",
-      "tags": [
-        "rhodes",
-        "vinyl",
-        "analog-pad",
-        "deep"
-      ]
-    },
-    {
-      "id": "midnight_ceiling_fan",
-      "title": "Slow Ceiling Fan",
-      "genre": "midnight",
-      "bpm": 67,
-      "key": "D\u266d major",
-      "durationSec": 105.01,
-      "src": "./assets/audio/midnight/midnight_ceiling_fan.opus",
-      "sub": "D\u266d major \u00b7 67 BPM \u00b7 Felt Piano & pan flute",
-      "tags": [
-        "felt-piano",
-        "pan-flute",
-        "calm",
-        "slow"
-      ]
-    },
-    {
       "id": "midnight_blue_margin",
       "title": "Blue Highlighter",
       "genre": "midnight",
@@ -293,38 +165,6 @@
       ]
     },
     {
-      "id": "midnight_library_aisle",
-      "title": "Empty Library Aisle",
-      "genre": "midnight",
-      "bpm": 73,
-      "key": "A\u266d major",
-      "durationSec": 102.81,
-      "src": "./assets/audio/midnight/midnight_library_aisle.opus",
-      "sub": "A\u266d major \u00b7 73 BPM \u00b7 Rhodes & clarinet",
-      "tags": [
-        "rhodes",
-        "clarinet",
-        "library",
-        "warm"
-      ]
-    },
-    {
-      "id": "midnight_side_b_flip",
-      "title": "Side B Flip",
-      "genre": "midnight",
-      "bpm": 80,
-      "key": "G minor",
-      "durationSec": 93.51,
-      "src": "./assets/audio/midnight/midnight_side_b_flip.opus",
-      "sub": "G minor \u00b7 80 BPM \u00b7 Wurlitzer & guitar",
-      "tags": [
-        "wurlitzer",
-        "guitar",
-        "cassette",
-        "headnod"
-      ]
-    },
-    {
       "id": "midnight_fog_glass",
       "title": "Fog on the Glass",
       "genre": "midnight",
@@ -338,54 +178,6 @@
         "pad",
         "fog",
         "nocturnal"
-      ]
-    },
-    {
-      "id": "midnight_chalk_dust",
-      "title": "Chalk Dust & Quiet",
-      "genre": "midnight",
-      "bpm": 77,
-      "key": "D major",
-      "durationSec": 97.31,
-      "src": "./assets/audio/midnight/midnight_chalk_dust.opus",
-      "sub": "D major \u00b7 77 BPM \u00b7 Nylon & flute",
-      "tags": [
-        "nylon",
-        "flute",
-        "acoustic",
-        "study"
-      ]
-    },
-    {
-      "id": "midnight_porch_sway",
-      "title": "Porch Light Sway",
-      "genre": "midnight",
-      "bpm": 68,
-      "key": "B\u266d minor",
-      "durationSec": 103.41,
-      "src": "./assets/audio/midnight/midnight_porch_sway.opus",
-      "sub": "B\u266d minor \u00b7 68 BPM \u00b7 Rhodes & vibraphone",
-      "tags": [
-        "rhodes",
-        "vibraphone",
-        "synth-bass",
-        "deep"
-      ]
-    },
-    {
-      "id": "midnight_attic_tape",
-      "title": "Attic Reel Tape",
-      "genre": "midnight",
-      "bpm": 74,
-      "key": "E major",
-      "durationSec": 101.31,
-      "src": "./assets/audio/midnight/midnight_attic_tape.opus",
-      "sub": "E major \u00b7 74 BPM \u00b7 Wurlitzer & celesta",
-      "tags": [
-        "wurlitzer",
-        "celesta",
-        "reel",
-        "nostalgic"
       ]
     },
     {
@@ -405,22 +197,6 @@
       ]
     },
     {
-      "id": "midnight_thermos_steam",
-      "title": "Thermos Steam",
-      "genre": "midnight",
-      "bpm": 71,
-      "key": "F minor",
-      "durationSec": 105.71,
-      "src": "./assets/audio/midnight/midnight_thermos_steam.opus",
-      "sub": "F minor \u00b7 71 BPM \u00b7 Felt Piano & clarinet",
-      "tags": [
-        "felt-piano",
-        "clarinet",
-        "cozy",
-        "warm"
-      ]
-    },
-    {
       "id": "midnight_graph_paper",
       "title": "Graph Paper Calm",
       "genre": "midnight",
@@ -434,38 +210,6 @@
         "analog-pad",
         "math",
         "calm"
-      ]
-    },
-    {
-      "id": "midnight_dim_hallway",
-      "title": "Dim Hallway",
-      "genre": "midnight",
-      "bpm": 66,
-      "key": "E\u266d minor",
-      "durationSec": 106.61,
-      "src": "./assets/audio/midnight/midnight_dim_hallway.opus",
-      "sub": "E\u266d minor \u00b7 66 BPM \u00b7 Vibraphone & flute",
-      "tags": [
-        "vibraphone",
-        "flute",
-        "ambient-lofi",
-        "late"
-      ]
-    },
-    {
-      "id": "midnight_wool_blanket",
-      "title": "Wool Blanket",
-      "genre": "midnight",
-      "bpm": 79,
-      "key": "F major",
-      "durationSec": 94.81,
-      "src": "./assets/audio/midnight/midnight_wool_blanket.opus",
-      "sub": "F major \u00b7 79 BPM \u00b7 Wurlitzer & nylon",
-      "tags": [
-        "wurlitzer",
-        "nylon",
-        "warm",
-        "cozy"
       ]
     },
     {
@@ -485,38 +229,6 @@
       ]
     },
     {
-      "id": "midnight_two_am_glow",
-      "title": "2 AM Screen Glow",
-      "genre": "midnight",
-      "bpm": 76,
-      "key": "B major",
-      "durationSec": 98.61,
-      "src": "./assets/audio/midnight/midnight_two_am_glow.opus",
-      "sub": "B major \u00b7 76 BPM \u00b7 Felt Piano & vibraphone",
-      "tags": [
-        "felt-piano",
-        "vibraphone",
-        "late-night",
-        "desk"
-      ]
-    },
-    {
-      "id": "midnight_loose_leaf",
-      "title": "Loose-Leaf Notes",
-      "genre": "midnight",
-      "bpm": 81,
-      "key": "C\u266f minor",
-      "durationSec": 104.21,
-      "src": "./assets/audio/midnight/midnight_loose_leaf.opus",
-      "sub": "C\u266f minor \u00b7 81 BPM \u00b7 Wurlitzer & jazz guitar",
-      "tags": [
-        "wurlitzer",
-        "jazz-guitar",
-        "notes",
-        "groove"
-      ]
-    },
-    {
       "id": "midnight_rooftop_breeze",
       "title": "Rooftop Breeze",
       "genre": "midnight",
@@ -530,22 +242,6 @@
         "celesta",
         "rooftop",
         "breeze"
-      ]
-    },
-    {
-      "id": "midnight_first_light",
-      "title": "Before First Light",
-      "genre": "midnight",
-      "bpm": 84,
-      "key": "G major",
-      "durationSec": 100.41,
-      "src": "./assets/audio/midnight/midnight_first_light.opus",
-      "sub": "G major \u00b7 84 BPM \u00b7 Felt Piano & flute",
-      "tags": [
-        "felt-piano",
-        "flute",
-        "dawn",
-        "focus"
       ]
     }
   ]

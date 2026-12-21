@@ -3167,3 +3167,289 @@ body.zen-mode #view-timer .timer-bottom-right {
     max-height: 46dvh;
   }
 }
+
+/* ========== V15: PERSISTENT YOUTUBE HOST, SEEK, CHAPTERS & PLAYLISTS ========== */
+/* CRITICAL: Never use display:none — offscreen 1x1 keeps YT.Player alive with zero reload */
+.yt-persistent-host {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0.001;
+  pointer-events: none;
+  z-index: -1;
+  overflow: hidden;
+  background: #000000;
+}
+
+.yt-persistent-host.visible {
+  opacity: 1;
+  pointer-events: auto;
+  border-radius: var(--radius);
+}
+
+.yt-persistent-host iframe,
+.yt-persistent-host #yt-player-mount {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #000000;
+}
+
+/* Stream Active Mix controls */
+.audio-mix-stream-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.audio-mini-ctrl {
+  font-size: 10.5px;
+  color: var(--fg-soft);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius);
+  padding: 1px 6px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.audio-mini-ctrl:hover,
+.audio-mini-ctrl.active {
+  color: var(--fg);
+  border-color: var(--line-strong);
+}
+
+/* Inbuilt Stream Seek Slider */
+.stream-seek-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 2px 2px;
+}
+
+.stream-seek-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.stream-live-badge {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--step-line);
+  border: 1px solid var(--step-line);
+  border-radius: var(--radius);
+  padding: 0 5px;
+  line-height: 1.5;
+}
+
+.audio-slider:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Stream Chapters Panel */
+.stream-chapters-section {
+  border-top: 1px solid var(--line-subtle);
+  margin-top: 8px;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stream-chapters-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stream-chapters-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 190px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line-subtle);
+}
+
+.stream-chapter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--line-subtle);
+  font-size: 12px;
+  color: var(--fg-soft);
+}
+
+.stream-chapter-row:hover {
+  color: var(--fg);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.stream-chapter-row.active {
+  color: var(--fg);
+  font-weight: 500;
+  border-left: 2px solid #FFFFFF;
+  padding-left: 8px;
+}
+
+.stream-chapter-time {
+  font-size: 11px;
+  color: var(--fg-muted);
+  flex-shrink: 0;
+  min-width: 44px;
+}
+
+.stream-chapter-row.active .stream-chapter-time {
+  color: var(--fg-soft);
+}
+
+.stream-chapter-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Local & Stream Playlists Bar */
+.playlist-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0 8px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.playlist-tabs-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.playlist-tab-btn {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--fg-muted);
+  padding: 3px 0;
+  border-bottom: 1.5px solid transparent;
+  white-space: nowrap;
+}
+
+.playlist-tab-btn.active {
+  color: var(--fg);
+  font-weight: 500;
+  border-bottom-color: var(--fg);
+}
+
+.playlist-tab-add {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--fg-soft);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius);
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+.playlist-tab-add:hover {
+  color: var(--fg);
+  border-color: var(--line);
+}
+
+.playlist-manage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.audio-stream-presets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.audio-stream-preset-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.stream-pl-section {
+  border-top: 1px solid var(--line-subtle);
+  margin-top: 8px;
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stream-pl-items {
+  display: flex;
+  flex-direction: column;
+}
+
+.stream-pl-item-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+/* Chapters Paste Modal */
+.chapters-textarea {
+  width: 100%;
+  min-height: 150px;
+  background: #000000;
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  margin-bottom: 10px;
+}
+
+.chapters-preview {
+  max-height: 140px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line-subtle);
+  border-bottom: 1px solid var(--line-subtle);
+  padding: 4px 0;
+  margin-bottom: 10px;
+}
+
+.chapters-preview-row {
+  display: flex;
+  gap: 10px;
+  font-size: 11.5px;
+  padding: 3px 2px;
+  color: var(--fg-soft);
+}
+
+/* Timer Sound: Paused subtle distinction */
+#view-timer #timer-btn-sound.sound-paused {
+  color: var(--fg-soft);
+}
+#view-timer #timer-btn-sound.sound-on {
+  color: #FFFFFF;
+}
+

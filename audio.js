@@ -1,9 +1,32 @@
-// Focus OS v14 — Lazy Opus Catalog + Local On-Device Library + Dual Ambient Procedural Audio Engine
-// Loads assets/audio/tracks.json lazily on Music tab open or playback start.
-// 8 seamless procedural Web Audio layers (Nature & Noise) + IndexedDB localTracks + 3-layer mixer + focus-os-audio-v1 cache + MediaSession + Stream presets.
+// Focus OS v15 — Single-Primary-Source Audio Mutex + YouTube IFrame Player API + Tracklist Parser + Ambient Bus
+// Primary source mutex: 'builtin' | 'local' | 'stream' | null
+// Independent ambient bus: up to 2 simultaneous procedural Nature & Noise layers stay running underneath any primary source.
 window.FocusAudio = (() => {
   const AUDIO_CACHE_NAME = 'focus-os-audio-v1';
   const CATALOG_URL = './assets/audio/tracks.json';
+
+  // 19 Late-Night Lo-Fi tracks permanently removed in v15 — pruned from saved favorites/mixes on startup
+  const DELETED_TRACK_IDS = [
+    'midnight_amber_desk',
+    'midnight_warm_tea',
+    'midnight_sodium_street',
+    'midnight_notebook_ink',
+    'midnight_paper_lantern',
+    'midnight_last_train',
+    'midnight_velvet_vinyl',
+    'midnight_ceiling_fan',
+    'midnight_library_aisle',
+    'midnight_side_b_flip',
+    'midnight_chalk_dust',
+    'midnight_porch_sway',
+    'midnight_attic_tape',
+    'midnight_thermos_steam',
+    'midnight_dim_hallway',
+    'midnight_wool_blanket',
+    'midnight_two_am_glow',
+    'midnight_loose_leaf',
+    'midnight_first_light'
+  ];
 
   const GENRES = [
     { id: 'favorites', name: '★ Favorites',          layer: 'both' },
@@ -37,35 +60,40 @@ window.FocusAudio = (() => {
   let catalogPromise = null;
   let catalogError = '';
 
-  // Opt-in built-in YouTube study stream presets
+  // Opt-in recommended YouTube study stream presets (individually removable; persisted in dismissedStreamPresets)
   const STREAM_PRESETS = [
     {
       id: 'preset_1am_study',
       name: '1 A.M. Study Session (Official YouTube)',
       sub: 'Late-night lofi study mix · YouTube',
+      videoId: 'lTRiuFIWV54',
       url: 'https://youtu.be/lTRiuFIWV54',
-      embedUrl: 'https://www.youtube-nocookie.com/embed/lTRiuFIWV54?autoplay=1&rel=0'
+      isLive: false
     },
     {
       id: 'preset_lofi_study',
       name: 'Lofi Girl — Beats to Study To',
       sub: 'Live 24/7 radio · YouTube',
-      url: 'https://www.youtube.com/channel/UCSJ4gkVC6NrvII8umztf0Ow/live',
-      embedUrl: 'https://www.youtube-nocookie.com/embed/live_stream?channel=UCSJ4gkVC6NrvII8umztf0Ow&autoplay=1&rel=0'
+      videoId: 'jfKfPfyJRdk',
+      channelId: 'UCSJ4gkVC6NrvII8umztf0Ow',
+      url: 'https://www.youtube.com/watch?v=jfKfPfyJRdk',
+      isLive: true
     },
     {
       id: 'preset_synthwave',
       name: 'Lofi Girl — Synthwave Radio',
       sub: 'Late-night chill synthwave · YouTube',
+      videoId: '4xDzrJKXOOY',
       url: 'https://www.youtube.com/watch?v=4xDzrJKXOOY',
-      embedUrl: 'https://www.youtube-nocookie.com/embed/4xDzrJKXOOY?autoplay=1&rel=0'
+      isLive: true
     },
     {
       id: 'preset_classical_piano',
       name: 'Classical Piano — 8h Study Mix',
       sub: 'Chopin, Debussy, Mozart, Bach · YouTube',
+      videoId: 'WLWJy1eXX2c',
       url: 'https://www.youtube.com/watch?v=WLWJy1eXX2c',
-      embedUrl: 'https://www.youtube-nocookie.com/embed/WLWJy1eXX2c?autoplay=1&rel=0'
+      isLive: false
     }
   ];
 
@@ -79,7 +107,10 @@ window.FocusAudio = (() => {
   const cachingIds = new Set();
 
   const AUDIO_SESSION_KEY = 'focus_os_audio_session';
-  const LONG_PAUSE_RELOAD_MS = 60 * 1000;
+
+  // Single central primary source mutex: 'builtin' | 'local' | 'stream' | null
+  let primarySource = null;
+  let musicLoop = true;
 
   let artworkPngUrl = null;
   let paused = false;
@@ -88,16 +119,44 @@ window.FocusAudio = (() => {
   let lastError = '';
   let listeners = [];
   let progressListeners = [];
+  let streamProgressListeners = [];
   let onSkipCb = null;
+  let onMusicEndedCb = null;
+  let onStreamEndedCb = null;
+
+  // Persistent YouTube IFrame Player API state
+  let ytApiPromise = null;
+  let ytPlayer = null;
+  let ytReady = false;
+  let ytPollTimer = null;
+  let ytPendingLoad = null;
+  const ytState = {
+    active: false,
+    videoId: null,
+    playlistId: null,
+    channelId: null,
+    title: '',
+    url: '',
+    isLive: false,
+    playerState: -1, // YT.PlayerState: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
+    currentTime: 0,
+    duration: 0,
+    volume: 75,
+    muted: false,
+    loading: false,
+    error: ''
+  };
 
   function persistAudioSession() {
     try {
       const payload = {
         paused,
         pausedAt,
+        primarySource,
         musicId: layers.music.trackId,
         amb1Id: layers.amb1.trackId,
         amb2Id: layers.amb2.trackId,
+        streamVideoId: ytState.active ? ytState.videoId : null,
         times: {
           music: layers.music.savedTime || 0,
           amb1: layers.amb1.savedTime || 0,
@@ -105,7 +164,7 @@ window.FocusAudio = (() => {
         },
         savedAt: Date.now()
       };
-      if (!payload.musicId && !payload.amb1Id && !payload.amb2Id) {
+      if (!payload.musicId && !payload.amb1Id && !payload.amb2Id && !payload.streamVideoId) {
         localStorage.removeItem(AUDIO_SESSION_KEY);
       } else {
         localStorage.setItem(AUDIO_SESSION_KEY, JSON.stringify(payload));
@@ -168,6 +227,11 @@ window.FocusAudio = (() => {
       if (layers[slotName].trackId && Number.isFinite(a.duration) && a.duration > 0) {
         layers[slotName].loopSec = a.duration;
         emitProgress();
+      }
+    });
+    a.addEventListener('ended', () => {
+      if (slotName === 'music' && layers.music.trackId && !layers.music.rendering && !a.loop) {
+        if (onMusicEndedCb) onMusicEndedCb(layers.music.trackId);
       }
     });
     a.addEventListener('error', () => {
@@ -380,7 +444,7 @@ window.FocusAudio = (() => {
     };
   }
 
-  // ---------- YOUTUBE / YOUTUBE MUSIC URL PARSER (OPT-IN STREAM TAB) ----------
+  // ---------- YOUTUBE / YOUTUBE MUSIC URL PARSER + TRACKLIST PARSER ----------
   function parseStreamUrl(raw) {
     const input = (raw || '').trim();
     if (!input) return null;
@@ -389,8 +453,11 @@ window.FocusAudio = (() => {
     if (/^[A-Za-z0-9_-]{11}$/.test(input)) {
       return {
         label: 'YouTube Stream',
-        url: `https://www.youtube.com/watch?v=${input}`,
-        embedUrl: `https://www.youtube-nocookie.com/embed/${input}?autoplay=1&rel=0`
+        videoId: input,
+        playlistId: null,
+        channelId: null,
+        isLive: false,
+        url: `https://www.youtube.com/watch?v=${input}`
       };
     }
 
@@ -435,32 +502,305 @@ window.FocusAudio = (() => {
     if (channelId) {
       return {
         label: 'YouTube Live Radio',
-        url: `https://www.youtube.com/channel/${channelId}/live`,
-        embedUrl: `https://www.youtube-nocookie.com/embed/live_stream?channel=${channelId}&autoplay=1&rel=0`
+        videoId: null,
+        playlistId: null,
+        channelId,
+        isLive: true,
+        url: `https://www.youtube.com/channel/${channelId}/live`
       };
     }
     if (videoId && playlistId) {
       return {
         label: host === 'music.youtube.com' ? 'YouTube Music Playlist' : 'YouTube Playlist',
-        url: input,
-        embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}?list=${playlistId}&autoplay=1&rel=0`
+        videoId,
+        playlistId,
+        channelId: null,
+        isLive: false,
+        url: input
       };
     }
     if (videoId) {
       return {
         label: host === 'music.youtube.com' ? 'YouTube Music Stream' : 'YouTube Stream',
-        url: input,
-        embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0`
+        videoId,
+        playlistId: null,
+        channelId: null,
+        isLive: false,
+        url: input
       };
     }
     if (playlistId) {
       return {
         label: host === 'music.youtube.com' ? 'YouTube Music Playlist' : 'YouTube Playlist',
-        url: input,
-        embedUrl: `https://www.youtube-nocookie.com/embed/videoseries?list=${playlistId}&autoplay=1&rel=0`
+        videoId: null,
+        playlistId,
+        channelId: null,
+        isLive: false,
+        url: input
       };
     }
     return null;
+  }
+
+  function tsToSeconds(ts) {
+    const parts = String(ts || '').trim().split(':').map((n) => parseInt(n, 10));
+    if (parts.some((n) => Number.isNaN(n) || n < 0)) return null;
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    return null;
+  }
+
+  function cleanChapterTitle(raw) {
+    let s = String(raw || '').trim();
+    // Strip leading track numbers like "1.", "02)", "3 -", "04:"
+    s = s.replace(/^\d{1,3}\s*[\.\)\-:]\s+/, '');
+    // Strip wrapping brackets/parens/hyphens/dashes/pipes/bullets
+    s = s.replace(/^[\[\(\{\s\-–—|:•·]+/, '').replace(/[\]\)\}\s\-–—|:•·]+$/, '');
+    // Collapse excess whitespace and repeated separators
+    s = s.replace(/\s+/g, ' ').trim();
+    return s;
+  }
+
+  // Parses common YouTube timestamp tracklist formats:
+  //   [00:15] WYS - Snowman
+  //   1. WYS - Snowman (00:15) / 1. WYS – Snowman 00:15
+  //   00:15 - WYS - Snowman / 00:15 WYS - Snowman
+  //   1:01:05 Outro
+  function parseTracklist(text) {
+    const lines = String(text || '').split(/\r?\n/);
+    const tsPattern = /(?:[\[\(]\s*)?(\d{1,2}:\d{2}(?::\d{2})?)(?:\s*[\]\)])?/g;
+    const byTime = new Map();
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      const matches = Array.from(line.matchAll(tsPattern));
+      if (matches.length === 0) continue;
+
+      // Prefer timestamp at start or end of line; fallback to first match
+      const startMatch = matches.find((m) => m.index <= 6);
+      const endMatch = matches[matches.length - 1];
+      const chosen = startMatch || endMatch;
+      const timeSec = tsToSeconds(chosen[1]);
+      if (timeSec === null) continue;
+
+      const before = line.slice(0, chosen.index);
+      const after = line.slice(chosen.index + chosen[0].length);
+      let title = '';
+      if (startMatch) {
+        title = cleanChapterTitle(after || before);
+      } else {
+        title = cleanChapterTitle(`${before} ${after}`);
+      }
+      if (!title) continue;
+      if (!byTime.has(timeSec)) {
+        byTime.set(timeSec, { timeSec, title });
+      }
+    }
+
+    return Array.from(byTime.values()).sort((a, b) => a.timeSec - b.timeSec);
+  }
+
+  // ---------- PERSISTENT YOUTUBE IFRAME PLAYER API ----------
+  function emitStreamProgress() {
+    const p = getStreamProgress();
+    streamProgressListeners.forEach((fn) => {
+      try { fn(p); } catch (_) {}
+    });
+  }
+
+  function stopStreamPoll() {
+    if (ytPollTimer) {
+      clearInterval(ytPollTimer);
+      ytPollTimer = null;
+    }
+  }
+
+  function startStreamPoll() {
+    stopStreamPoll();
+    ytPollTimer = setInterval(() => {
+      if (!ytState.active || !ytPlayer || !ytReady) return;
+      try {
+        const cur = Number(ytPlayer.getCurrentTime && ytPlayer.getCurrentTime());
+        const dur = Number(ytPlayer.getDuration && ytPlayer.getDuration());
+        if (Number.isFinite(cur) && cur >= 0) ytState.currentTime = cur;
+        if (Number.isFinite(dur) && dur >= 0) ytState.duration = dur;
+      } catch (_) {}
+      emitStreamProgress();
+    }, 500);
+  }
+
+  function applyYtVolume() {
+    if (!ytPlayer || !ytReady) return;
+    try {
+      const effective = Math.round(Math.min(100, Math.max(0, ytState.volume * masterVolume)));
+      if (ytState.muted || effective === 0) {
+        if (ytPlayer.mute) ytPlayer.mute();
+      } else {
+        if (ytPlayer.unMute) ytPlayer.unMute();
+        if (ytPlayer.setVolume) ytPlayer.setVolume(effective);
+      }
+    } catch (_) {}
+  }
+
+  function loadYouTubeApi() {
+    if (window.YT && typeof window.YT.Player === 'function') {
+      return Promise.resolve(window.YT);
+    }
+    if (ytApiPromise) return ytApiPromise;
+    ytApiPromise = new Promise((resolve, reject) => {
+      const prevReady = window.onYouTubeIframeAPIReady;
+      const timer = setTimeout(() => {
+        if (!window.YT || typeof window.YT.Player !== 'function') {
+          ytApiPromise = null;
+          reject(new Error('YouTube IFrame API load timeout'));
+        }
+      }, 15000);
+      window.onYouTubeIframeAPIReady = () => {
+        clearTimeout(timer);
+        if (typeof prevReady === 'function') {
+          try { prevReady(); } catch (_) {}
+        }
+        resolve(window.YT);
+      };
+      const existing = document.querySelector('script[src*="youtube.com/iframe_api"]');
+      if (!existing) {
+        const tag = document.createElement('script');
+        tag.src = 'https://www.youtube.com/iframe_api';
+        tag.async = true;
+        tag.onerror = () => {
+          clearTimeout(timer);
+          ytApiPromise = null;
+          reject(new Error('Failed to load YouTube IFrame API'));
+        };
+        document.head.appendChild(tag);
+      }
+    });
+    return ytApiPromise;
+  }
+
+  function executeYtLoad(info) {
+    if (!ytPlayer || !ytReady || !info) return;
+    try {
+      ytState.loading = true;
+      ytState.error = '';
+      applyYtVolume();
+      if (info.videoId) {
+        ytPlayer.loadVideoById({ videoId: info.videoId, startSeconds: 0 });
+      } else if (info.playlistId) {
+        ytPlayer.loadPlaylist({ list: info.playlistId, listType: 'playlist', index: 0 });
+      } else if (info.channelId) {
+        ytPlayer.loadPlaylist({ list: info.channelId, listType: 'user_uploads' });
+      }
+      startStreamPoll();
+      notify();
+    } catch (_) {
+      ytState.loading = false;
+      ytState.error = 'Could not load YouTube stream';
+      notify();
+    }
+  }
+
+  async function ensureYtPlayer(initialInfo) {
+    if (ytPlayer && ytReady) return ytPlayer;
+    if (ytPlayer && !ytReady) {
+      ytPendingLoad = initialInfo || ytPendingLoad;
+      return ytPlayer;
+    }
+
+    const mount = document.getElementById('yt-player-mount');
+    if (!mount) throw new Error('Missing #yt-player-mount');
+
+    ytPendingLoad = initialInfo || null;
+    await loadYouTubeApi();
+    if (ytPlayer) return ytPlayer;
+
+    const pVars = {
+      playsinline: 1,
+      enablejsapi: 1,
+      rel: 0,
+      modestbranding: 1,
+      autoplay: 1
+    };
+    if (window.location && /^https?:/.test(window.location.origin || '')) {
+      pVars.origin = window.location.origin;
+    }
+    if (initialInfo && initialInfo.videoId) {
+      // Initial video passed cleanly when player first mounts
+    }
+
+    ytPlayer = new window.YT.Player('yt-player-mount', {
+      height: '100%',
+      width: '100%',
+      videoId: (initialInfo && initialInfo.videoId) || undefined,
+      host: 'https://www.youtube-nocookie.com',
+      playerVars: pVars,
+      events: {
+        onReady: () => {
+          ytReady = true;
+          ytState.loading = false;
+          applyYtVolume();
+          if (ytPendingLoad && ytState.active) {
+            const pending = ytPendingLoad;
+            ytPendingLoad = null;
+            // Avoid double-loading the video already supplied to constructor if matching
+            if (initialInfo && pending.videoId && pending.videoId === initialInfo.videoId && !pending.playlistId) {
+              try { ytPlayer.playVideo(); } catch (_) {}
+              startStreamPoll();
+            } else {
+              executeYtLoad(pending);
+            }
+          }
+          notify();
+          emitStreamProgress();
+        },
+        onStateChange: (ev) => {
+          const code = ev && typeof ev.data === 'number' ? ev.data : -1;
+          ytState.playerState = code;
+          if (!ytState.active) return;
+
+          if (code === 1) { // PLAYING
+            ytState.loading = false;
+            ytState.error = '';
+            paused = false;
+            pausedAt = 0;
+            startStreamPoll();
+          } else if (code === 2) { // PAUSED
+            ytState.loading = false;
+            if (primarySource === 'stream') {
+              paused = true;
+              pausedAt = Date.now();
+            }
+            try {
+              const cur = Number(ytPlayer.getCurrentTime && ytPlayer.getCurrentTime());
+              if (Number.isFinite(cur) && cur >= 0) ytState.currentTime = cur;
+            } catch (_) {}
+          } else if (code === 3) { // BUFFERING
+            ytState.loading = true;
+          } else if (code === 0) { // ENDED
+            ytState.loading = false;
+            if (onStreamEndedCb) onStreamEndedCb(ytState.videoId);
+          }
+          syncMediaSession();
+          emitStreamProgress();
+          notify();
+        },
+        onError: (ev) => {
+          const code = ev && ev.data;
+          ytState.loading = false;
+          if (code === 101 || code === 150) {
+            ytState.error = 'Embed blocked by owner — use Open in Browser';
+          } else if (code === 100) {
+            ytState.error = 'Video unavailable or removed';
+          } else {
+            ytState.error = 'Stream playback error';
+          }
+          notify();
+        }
+      }
+    });
+    return ytPlayer;
   }
 
   // ---------- SMART OFFLINE CACHE (focus-os-audio-v1) ----------
@@ -809,37 +1149,50 @@ window.FocusAudio = (() => {
   function syncMediaSession() {
     if (!('mediaSession' in navigator)) return;
     const activeSlots = ['music', 'amb1', 'amb2'].filter((s) => Boolean(layers[s].trackId));
-    if (activeSlots.length === 0) {
+    const hasStream = ytState.active && primarySource === 'stream';
+    if (activeSlots.length === 0 && !hasStream) {
       navigator.mediaSession.playbackState = 'none';
       try { navigator.mediaSession.metadata = null; } catch (_) {}
       return;
     }
 
+    const parts = [];
+    let primaryLabel = 'Study Soundscapes';
+    let artist = 'Focus OS';
+    if (hasStream) {
+      parts.push(ytState.title || 'YouTube Stream');
+      primaryLabel = 'YouTube Stream';
+    }
     const trks = activeSlots.map((s) => getTrack(layers[s].trackId)).filter(Boolean);
-    const title = trks.map((t) => t.name).join(' + ');
-    const primaryTrk = trks[0] || null;
-    const isPrimaryLocal = Boolean(primaryTrk && primaryTrk.local);
-    const primaryGenre = primaryTrk
-      ? (isPrimaryLocal ? 'Focus OS' : (getGenre(primaryTrk.genre)?.name || 'Study Soundscapes'))
-      : 'Study Soundscapes';
+    trks.forEach((t, idx) => {
+      parts.push(t.name);
+      if (!hasStream && idx === 0) {
+        artist = t.local ? 'Local Library' : 'Focus OS';
+        primaryLabel = t.local ? 'Focus OS' : (getGenre(t.genre)?.name || 'Study Soundscapes');
+      }
+    });
 
-    const anyAudible = activeSlots.some((s) => !layers[s].el.paused && Boolean(layers[s].srcUrl));
+    const anyAudioAudible = activeSlots.some((s) => !layers[s].el.paused && Boolean(layers[s].srcUrl));
+    const isPlayingNow = (hasStream && ytState.playerState === 1) || (anyAudioAudible && !paused);
     const art = getArtworkPng();
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title,
-        artist: isPrimaryLocal ? 'Local Library' : 'Focus OS',
-        album: primaryGenre,
+        title: parts.join(' + ') || 'Focus OS Audio',
+        artist,
+        album: primaryLabel,
         artwork: art ? [{ src: art, sizes: '192x192', type: 'image/png' }] : []
       });
     } catch (_) {}
 
-    navigator.mediaSession.playbackState = anyAudible && !paused ? 'playing' : 'paused';
+    navigator.mediaSession.playbackState = isPlayingNow ? 'playing' : 'paused';
 
-    const dur = Math.max(...activeSlots.map((s) => layers[s].loopSec || 0));
+    const dur = hasStream
+      ? (ytState.duration > 0 ? ytState.duration : 0)
+      : Math.max(0, ...activeSlots.map((s) => layers[s].loopSec || 0));
     if (dur > 0 && navigator.mediaSession.setPositionState) {
       try {
-        navigator.mediaSession.setPositionState({ duration: dur, playbackRate: 1.0, position: 0 });
+        const pos = hasStream ? Math.min(dur, Math.max(0, ytState.currentTime || 0)) : Math.min(dur, Math.max(0, layers.music.savedTime || 0));
+        navigator.mediaSession.setPositionState({ duration: dur, playbackRate: 1.0, position: pos });
       } catch (_) {}
     }
 
@@ -908,7 +1261,7 @@ window.FocusAudio = (() => {
     });
   }
 
-  async function startSlotUrl(L, url, isTemp, loopSec) {
+  async function startSlotUrl(L, url, isTemp, loopSec, shouldLoop = true) {
     releaseLayerUrl(L);
     L.srcUrl = url;
     L.isTempObjectUrl = isTemp;
@@ -919,7 +1272,7 @@ window.FocusAudio = (() => {
 
     try { L.el.pause(); } catch (_) {}
     L.el.src = url;
-    L.el.loop = true;
+    L.el.loop = Boolean(shouldLoop);
     L.el.muted = false;
     applyEffectiveVolume(L);
     L.el.load();
@@ -948,16 +1301,212 @@ window.FocusAudio = (() => {
   function chooseAmbienceSlot() {
     if (!layers.amb1.trackId) return 'amb1';
     if (!layers.amb2.trackId) return 'amb2';
-    return 'amb2'; // Both slots occupied -> replace second slot
+    return 'amb2';
+  }
+
+  // Strictly enforces single primarySource mutex across 'builtin' | 'local' | 'stream'
+  // Independent ambient bus (amb1, amb2) is NEVER stopped when switching primary sources!
+  function stopPrimaryOtherThan(nextSource) {
+    if (nextSource !== 'stream' && ytState.active) {
+      stopStreamInternal(false);
+    }
+    if (nextSource !== 'builtin' && nextSource !== 'local') {
+      if (layers.music.trackId) clearLayer('music');
+    } else if (primarySource && primarySource !== nextSource) {
+      // Switching between 'builtin' and 'local' -> stop previous track immediately
+      if (layers.music.trackId) clearLayer('music');
+    }
+  }
+
+  function stopStreamInternal(emit = true) {
+    stopStreamPoll();
+    ytPendingLoad = null;
+    try {
+      if (ytPlayer && ytReady && ytPlayer.stopVideo) {
+        ytPlayer.stopVideo();
+      } else if (ytPlayer && ytReady && ytPlayer.pauseVideo) {
+        ytPlayer.pauseVideo();
+      }
+    } catch (_) {}
+    ytState.active = false;
+    ytState.loading = false;
+    ytState.playerState = -1;
+    ytState.currentTime = 0;
+    ytState.duration = 0;
+    ytState.error = '';
+    if (primarySource === 'stream') primarySource = null;
+    if (emit) {
+      if (!anyTrackSelected()) {
+        paused = false;
+        pausedAt = 0;
+      }
+      persistAudioSession();
+      syncMediaSession();
+      emitProgress();
+      emitStreamProgress();
+      notify();
+    }
+  }
+
+  async function loadStream(info) {
+    if (!info || (!info.videoId && !info.playlistId && !info.channelId)) return false;
+
+    // 1. Stop any playing Built-in or Local primary source BEFORE starting stream
+    stopPrimaryOtherThan('stream');
+    if (layers.music.trackId) clearLayer('music');
+
+    primarySource = 'stream';
+    paused = false;
+    pausedAt = 0;
+    lastError = '';
+
+    const sameLoaded = ytState.active
+      && ytPlayer
+      && ytReady
+      && ((info.videoId && info.videoId === ytState.videoId && !info.playlistId)
+        || (info.playlistId && info.playlistId === ytState.playlistId && !info.videoId));
+
+    ytState.active = true;
+    ytState.videoId = info.videoId || null;
+    ytState.playlistId = info.playlistId || null;
+    ytState.channelId = info.channelId || null;
+    ytState.title = info.label || info.title || info.name || 'YouTube Stream';
+    ytState.url = info.url || (info.videoId ? `https://www.youtube.com/watch?v=${info.videoId}` : '');
+    ytState.isLive = Boolean(info.isLive);
+    ytState.error = '';
+
+    if (sameLoaded) {
+      // Already loaded in persistent player -> simply resume without re-cueing
+      try {
+        ytPlayer.playVideo();
+        startStreamPoll();
+      } catch (_) {}
+      persistAudioSession();
+      syncMediaSession();
+      notify();
+      return true;
+    }
+
+    ytState.currentTime = 0;
+    ytState.duration = 0;
+    ytState.loading = true;
+    ytState.playerState = 3;
+    notify();
+
+    try {
+      await ensureYtPlayer(info);
+      if (ytReady && ytState.active) {
+        executeYtLoad(info);
+      }
+      persistAudioSession();
+      syncMediaSession();
+      emitStreamProgress();
+      notify();
+      return true;
+    } catch (_) {
+      ytState.loading = false;
+      ytState.error = 'Could not load YouTube Player API';
+      notify();
+      return false;
+    }
+  }
+
+  function pauseStream() {
+    if (!ytState.active) return;
+    paused = true;
+    pausedAt = Date.now();
+    try {
+      if (ytPlayer && ytReady && ytPlayer.getCurrentTime) {
+        const cur = Number(ytPlayer.getCurrentTime());
+        if (Number.isFinite(cur) && cur >= 0) ytState.currentTime = cur;
+      }
+      if (ytPlayer && ytReady && ytPlayer.pauseVideo) ytPlayer.pauseVideo();
+    } catch (_) {}
+    ytState.playerState = 2;
+    persistAudioSession();
+    syncMediaSession();
+    emitStreamProgress();
+    notify();
+  }
+
+  function resumeStream() {
+    if (!ytState.active) return;
+    paused = false;
+    pausedAt = 0;
+    lastError = '';
+    try {
+      if (ytPlayer && ytReady && ytPlayer.playVideo) ytPlayer.playVideo();
+      startStreamPoll();
+    } catch (_) {}
+    ytState.playerState = 1;
+    persistAudioSession();
+    syncMediaSession();
+    emitStreamProgress();
+    notify();
+  }
+
+  function stopStream() {
+    stopStreamInternal(true);
+  }
+
+  function seekStream(seconds, forcePlay = false) {
+    if (!ytState.active || !ytPlayer || !ytReady) return;
+    const sec = Math.max(0, Number(seconds) || 0);
+    ytState.currentTime = sec;
+    try {
+      if (ytPlayer.seekTo) ytPlayer.seekTo(sec, true);
+      if (forcePlay && ytPlayer.playVideo) {
+        ytPlayer.playVideo();
+        paused = false;
+        pausedAt = 0;
+        ytState.playerState = 1;
+        startStreamPoll();
+      }
+    } catch (_) {}
+    emitStreamProgress();
+    syncMediaSession();
+    notify();
+  }
+
+  function setStreamVolume(val) {
+    const v = Math.round(Math.min(100, Math.max(0, Number(val))));
+    ytState.volume = v;
+    if (v > 0 && ytState.muted) ytState.muted = false;
+    applyYtVolume();
+    notify();
+  }
+
+  function toggleStreamMute() {
+    ytState.muted = !ytState.muted;
+    applyYtVolume();
+    notify();
+    return ytState.muted;
+  }
+
+  function getStreamProgress() {
+    if (!ytState.active) {
+      return { active: false, currentTime: 0, duration: 0, isLive: false, pct: 0 };
+    }
+    const dur = Number(ytState.duration) || 0;
+    const cur = Number(ytState.currentTime) || 0;
+    const isLive = Boolean(ytState.isLive && dur <= 0) || dur <= 0;
+    const pct = !isLive && dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+    return { active: true, currentTime: cur, duration: dur, isLive, pct };
   }
 
   async function playMusicInSlot(trk) {
+    const nextSource = trk.local ? 'local' : 'builtin';
+    // Enforce mutex: stop YouTube stream or previous primary source BEFORE starting new track
+    stopPrimaryOtherThan(nextSource);
+    primarySource = nextSource;
+
     const L = layers.music;
     primeLayer(L);
     const token = ++L.reqToken;
     L.trackId = trk.id;
     L.rendering = true;
     paused = false;
+    pausedAt = 0;
     lastError = '';
     notify();
 
@@ -967,11 +1516,13 @@ window.FocusAudio = (() => {
         if (isTemp) URL.revokeObjectURL(url);
         return null;
       }
-      await startSlotUrl(L, url, isTemp, trk.durationSec || 38);
+      await startSlotUrl(L, url, isTemp, trk.durationSec || 38, trk.local ? musicLoop : true);
+      persistAudioSession();
       return trk.id;
     } catch (_) {
       if (token === L.reqToken) {
         clearLayer('music');
+        if (primarySource === nextSource) primarySource = null;
         lastError = 'Could not load track';
         notify();
       }
@@ -986,8 +1537,10 @@ window.FocusAudio = (() => {
       L.reqToken++;
       L.trackId = trk.id;
       paused = false;
+      pausedAt = 0;
       lastError = '';
-      await startSlotUrl(L, cached.url, false, cached.loopSec);
+      await startSlotUrl(L, cached.url, false, cached.loopSec, true);
+      persistAudioSession();
       return trk.id;
     }
 
@@ -996,6 +1549,7 @@ window.FocusAudio = (() => {
     L.trackId = trk.id;
     L.rendering = true;
     paused = false;
+    pausedAt = 0;
     lastError = '';
     notify();
 
@@ -1003,7 +1557,8 @@ window.FocusAudio = (() => {
       const entry = await renderAmbienceLayer(trk.id);
       ambBlobCache.set(trk.id, entry);
       if (token !== L.reqToken) return null;
-      await startSlotUrl(L, entry.url, false, entry.loopSec);
+      await startSlotUrl(L, entry.url, false, entry.loopSec, true);
+      persistAudioSession();
       return trk.id;
     } catch (_) {
       if (token === L.reqToken) {
@@ -1027,26 +1582,27 @@ window.FocusAudio = (() => {
     if (trk.layer === 'music') {
       const L = layers.music;
       if (L.trackId === trackId && !paused && !L.rendering) {
-        clearLayer('music');
-        if (!anyTrackSelected()) paused = false;
-        syncMediaSession();
-        notify();
-        return null;
+        pause();
+        return trackId;
       }
-      if (L.trackId === trackId && paused && L.srcUrl) {
+      if (L.trackId === trackId && paused && L.srcUrl && !L.needsReload && !L.el.error) {
         resume();
         return trackId;
       }
       return playMusicInSlot(trk);
     }
 
-    // Ambience layer (up to 2 simultaneous!)
+    // Independent ambient bus (up to 2 simultaneous layers alongside ANY primary source!)
     const existingSlot = findAmbienceSlot(trackId);
     if (existingSlot) {
       const L = layers[existingSlot];
       if (!paused && !L.rendering) {
         clearLayer(existingSlot);
-        if (!anyTrackSelected()) paused = false;
+        if (!anyTrackSelected()) {
+          paused = false;
+          pausedAt = 0;
+        }
+        persistAudioSession();
         syncMediaSession();
         notify();
         return null;
@@ -1068,6 +1624,7 @@ window.FocusAudio = (() => {
     }
     lastError = '';
     paused = false;
+    pausedAt = 0;
 
     const targetMusic = mix.musicId ? getTrack(mix.musicId) : null;
     const targetAmbIds = Array.isArray(mix.ambIds)
@@ -1081,8 +1638,12 @@ window.FocusAudio = (() => {
     }
 
     const jobs = [];
-    if (targetMusic) jobs.push(playMusicInSlot(targetMusic));
-    else clearLayer('music');
+    if (targetMusic) {
+      jobs.push(playMusicInSlot(targetMusic));
+    } else {
+      clearLayer('music');
+      if (primarySource !== 'stream') primarySource = null;
+    }
 
     if (targetAmbIds[0]) jobs.push(playAmbienceInSlot('amb1', getTrack(targetAmbIds[0])));
     else clearLayer('amb1');
@@ -1096,10 +1657,22 @@ window.FocusAudio = (() => {
   }
 
   function anyTrackSelected() {
-    return Boolean(layers.music.trackId || layers.amb1.trackId || layers.amb2.trackId);
+    return Boolean(layers.music.trackId || layers.amb1.trackId || layers.amb2.trackId || ytState.active);
   }
 
+  function isActivelyPlaying() {
+    if (ytState.active && primarySource === 'stream' && (ytState.playerState === 1 || ytState.playerState === 3 || ytState.loading) && !paused) {
+      return true;
+    }
+    return ['music', 'amb1', 'amb2'].some((k) => {
+      const L = layers[k];
+      return Boolean(L.trackId && (!L.el.paused || L.rendering) && !paused);
+    });
+  }
+
+  // Strictly pauses in-place: NEVER resets src, NEVER calls load(), NEVER re-cues YouTube!
   function pause() {
+    if (!anyTrackSelected()) return;
     paused = true;
     pausedAt = Date.now();
     ['music', 'amb1', 'amb2'].forEach((k) => {
@@ -1111,8 +1684,20 @@ window.FocusAudio = (() => {
         try { L.el.pause(); } catch (_) {}
       }
     });
+    if (ytState.active && primarySource === 'stream') {
+      try {
+        if (ytPlayer && ytReady && ytPlayer.getCurrentTime) {
+          const cur = Number(ytPlayer.getCurrentTime());
+          if (Number.isFinite(cur) && cur >= 0) ytState.currentTime = cur;
+        }
+        if (ytPlayer && ytReady && ytPlayer.pauseVideo) ytPlayer.pauseVideo();
+      } catch (_) {}
+      ytState.playerState = 2;
+    }
     persistAudioSession();
     syncMediaSession();
+    emitProgress();
+    emitStreamProgress();
     notify();
   }
 
@@ -1136,7 +1721,6 @@ window.FocusAudio = (() => {
         url = resolved.url;
         isTemp = resolved.isTemp;
       } else {
-        // Re-use cached WAV blob first; if retry requested, regenerate fresh blob
         let cached = allowRetry ? ambBlobCache.get(trk.id) : null;
         if (!cached) {
           cached = await renderAmbienceLayer(trk.id);
@@ -1160,7 +1744,7 @@ window.FocusAudio = (() => {
       L.isTempObjectUrl = isTemp;
       L.loopSec = loopSec;
       L.el.src = url;
-      L.el.loop = true;
+      L.el.loop = trk.local ? musicLoop : true;
       L.el.muted = false;
       applyEffectiveVolume(L);
       L.el.load();
@@ -1171,7 +1755,6 @@ window.FocusAudio = (() => {
         return false;
       }
 
-      // Restore exact paused timestamp safely
       if (resumeTime > 0 && Number.isFinite(L.el.duration) && L.el.duration > 0.5) {
         try {
           L.el.currentTime = resumeTime % L.el.duration;
@@ -1185,7 +1768,6 @@ window.FocusAudio = (() => {
     } catch (_) {
       L.rendering = false;
       if (token === L.reqToken && allowRetry && !paused) {
-        // Force one clean fresh rebuild/fetch retry (e.g. evicted blob URL on Android)
         if (trk.layer !== 'music') ambBlobCache.delete(trk.id);
         return reloadAndPlaySlot(slotName, false);
       }
@@ -1193,33 +1775,40 @@ window.FocusAudio = (() => {
     }
   }
 
+  // Strictly resumes in-place from exact paused timestamp without reloading healthy media!
   async function resume() {
     const activeSlots = ['music', 'amb1', 'amb2'].filter((k) => Boolean(layers[k].trackId));
-    if (activeSlots.length === 0) return;
-
-    const pauseDurationMs = pausedAt > 0 ? (Date.now() - pausedAt) : 0;
-    const isLongPause = pauseDurationMs >= LONG_PAUSE_RELOAD_MS;
+    const hasStream = ytState.active && primarySource === 'stream';
+    if (activeSlots.length === 0 && !hasStream) return;
 
     paused = false;
     pausedAt = 0;
     lastError = '';
+
+    if (hasStream) {
+      try {
+        if (ytPlayer && ytReady && ytPlayer.playVideo) ytPlayer.playVideo();
+        startStreamPoll();
+      } catch (_) {}
+      ytState.playerState = 1;
+    }
+
     syncMediaSession();
+    emitStreamProgress();
     notify();
 
-    // Fast path: attempt synchronous gesture-bound play() when buffer is still warm & healthy
     const recoverySlots = [];
     const playPromises = [];
 
     for (const k of activeSlots) {
       const L = layers[k];
-      const stale = isLongPause
-        || L.needsReload
+      // Only reload if the element truly lost its src or hit an error — never on normal pause!
+      const broken = L.needsReload
         || !L.srcUrl
-        || !L.el.currentSrc
-        || Boolean(L.el.error)
-        || L.el.readyState < 2;
+        || !L.el.src
+        || Boolean(L.el.error);
 
-      if (stale) {
+      if (broken) {
         recoverySlots.push(k);
         continue;
       }
@@ -1245,7 +1834,7 @@ window.FocusAudio = (() => {
 
     if (recoverySlots.length > 0) {
       const results = await Promise.all(recoverySlots.map((k) => reloadAndPlaySlot(k, true)));
-      if (results.some((ok) => !ok) && !activeSlots.some((k) => !layers[k].el.paused)) {
+      if (results.some((ok) => !ok) && !activeSlots.some((k) => !layers[k].el.paused) && !hasStream) {
         paused = true;
         pausedAt = Date.now();
         lastError = 'Tap Play to resume';
@@ -1262,7 +1851,6 @@ window.FocusAudio = (() => {
     notify();
   }
 
-  // Keep MediaSession truthful & auto-recover silent OS drops when returning to foreground
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
@@ -1278,20 +1866,28 @@ window.FocusAudio = (() => {
       if (document.visibilityState === 'visible') {
         const anyDead = ['music', 'amb1', 'amb2'].some((k) => {
           const L = layers[k];
-          return L.trackId && !L.rendering && (L.needsReload || Boolean(L.el.error) || (L.el.readyState < 2 && L.srcUrl));
+          return L.trackId && !L.rendering && (L.needsReload || Boolean(L.el.error) || !L.el.src);
         });
         if (!paused && anyDead) {
           resume();
         } else {
           syncMediaSession();
           emitProgress();
+          emitStreamProgress();
         }
       }
     });
   }
 
   function stopLayer(slotName) {
+    if (slotName === 'stream') {
+      stopStream();
+      return;
+    }
     clearLayer(slotName);
+    if (slotName === 'music' && primarySource !== 'stream') {
+      primarySource = null;
+    }
     lastError = '';
     if (!anyTrackSelected()) {
       paused = false;
@@ -1307,12 +1903,15 @@ window.FocusAudio = (() => {
     clearLayer('music');
     clearLayer('amb1');
     clearLayer('amb2');
+    stopStreamInternal(false);
+    primarySource = null;
     paused = false;
     pausedAt = 0;
     lastError = '';
     persistAudioSession();
     syncMediaSession();
     emitProgress();
+    emitStreamProgress();
     notify();
   }
 
@@ -1336,23 +1935,42 @@ window.FocusAudio = (() => {
   function setMasterVolume(val) {
     masterVolume = Math.min(1, Math.max(0, Number(val)));
     ['music', 'amb1', 'amb2'].forEach((k) => applyEffectiveVolume(layers[k]));
+    applyYtVolume();
+  }
+
+  function setMusicLoop(shouldLoop) {
+    musicLoop = Boolean(shouldLoop);
+    if (primarySource === 'local' && layers.music.el) {
+      layers.music.el.loop = musicLoop;
+    }
   }
 
   function getProgress() {
+    if (primarySource === 'stream' && ytState.active) {
+      const sp = getStreamProgress();
+      return { currentTime: sp.currentTime, duration: sp.duration, pct: sp.pct, isLive: sp.isLive };
+    }
     const slot = layers.music.trackId ? layers.music
       : (layers.amb1.trackId ? layers.amb1 : (layers.amb2.trackId ? layers.amb2 : null));
     if (!slot || !slot.trackId || slot.rendering) {
-      return { currentTime: 0, duration: 0, pct: 0 };
+      return { currentTime: 0, duration: 0, pct: 0, isLive: false };
     }
     const dur = (Number.isFinite(slot.el.duration) && slot.el.duration > 0)
       ? slot.el.duration
       : (slot.loopSec || 0);
     const cur = Number.isFinite(slot.el.currentTime) ? slot.el.currentTime : 0;
     const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
-    return { currentTime: cur, duration: dur, pct };
+    return { currentTime: cur, duration: dur, pct, isLive: false };
   }
 
   function seekPct(pct) {
+    if (primarySource === 'stream' && ytState.active) {
+      if (ytState.duration > 0) {
+        const clamped = Math.min(1, Math.max(0, Number(pct)));
+        seekStream(clamped * ytState.duration, false);
+      }
+      return;
+    }
     const slot = layers.music.trackId ? layers.music
       : (layers.amb1.trackId ? layers.amb1 : (layers.amb2.trackId ? layers.amb2 : null));
     if (!slot || !slot.trackId || slot.rendering) return;
@@ -1361,15 +1979,21 @@ window.FocusAudio = (() => {
     const clamped = Math.min(1, Math.max(0, Number(pct)));
     try {
       slot.el.currentTime = clamped * dur;
+      slot.savedTime = slot.el.currentTime;
       emitProgress();
     } catch (_) {}
   }
 
   function getState() {
     const activeIds = [layers.music.trackId, layers.amb1.trackId, layers.amb2.trackId].filter(Boolean);
+    const hasStream = ytState.active && primarySource === 'stream';
+    const anyActive = activeIds.length > 0 || hasStream;
+    const activeCount = activeIds.length + (hasStream ? 1 : 0);
     return {
+      primarySource,
       paused,
-      error: lastError,
+      isPlaying: isActivelyPlaying(),
+      error: lastError || (hasStream ? ytState.error : ''),
       musicId: layers.music.trackId,
       amb1Id: layers.amb1.trackId,
       amb2Id: layers.amb2.trackId,
@@ -1381,10 +2005,26 @@ window.FocusAudio = (() => {
       musicVol: layers.music.volume,
       amb1Vol: layers.amb1.volume,
       amb2Vol: layers.amb2.volume,
-      activeCount: activeIds.length,
+      stream: {
+        active: hasStream,
+        videoId: ytState.videoId,
+        playlistId: ytState.playlistId,
+        channelId: ytState.channelId,
+        title: ytState.title,
+        url: ytState.url,
+        isLive: Boolean(ytState.isLive && ytState.duration <= 0) || (hasStream && ytState.duration <= 0),
+        playerState: ytState.playerState,
+        currentTime: ytState.currentTime,
+        duration: ytState.duration,
+        volume: ytState.volume,
+        muted: ytState.muted,
+        loading: ytState.loading,
+        error: ytState.error
+      },
+      activeCount,
       activeIds,
-      anyActive: activeIds.length > 0,
-      anyRendering: layers.music.rendering || layers.amb1.rendering || layers.amb2.rendering,
+      anyActive,
+      anyRendering: layers.music.rendering || layers.amb1.rendering || layers.amb2.rendering || (hasStream && ytState.loading),
       cachedCount: cachedIds.size,
       catalogLoaded,
       catalogLoading
@@ -1399,12 +2039,25 @@ window.FocusAudio = (() => {
     progressListeners.push(cb);
   }
 
+  function onStreamProgress(cb) {
+    streamProgressListeners.push(cb);
+  }
+
   function setSkipHandler(cb) {
     onSkipCb = cb;
   }
 
+  function setOnMusicEnded(cb) {
+    onMusicEndedCb = cb;
+  }
+
+  function setOnStreamEnded(cb) {
+    onStreamEndedCb = cb;
+  }
+
   return {
     AUDIO_CACHE_NAME,
+    DELETED_TRACK_IDS,
     GENRES,
     TRACKS,
     localTracks,
@@ -1419,6 +2072,15 @@ window.FocusAudio = (() => {
     getCatalogError,
     setLocalTrackMeta,
     parseStreamUrl,
+    parseTracklist,
+    loadStream,
+    pauseStream,
+    resumeStream,
+    stopStream,
+    seekStream,
+    setStreamVolume,
+    toggleStreamMute,
+    getStreamProgress,
     toggleTrack,
     applyMix,
     play: toggleTrack,
@@ -1430,6 +2092,7 @@ window.FocusAudio = (() => {
     skipTrack,
     setLayerVolume,
     setMasterVolume,
+    setMusicLoop,
     getProgress,
     seekPct,
     isCached,
@@ -1441,6 +2104,9 @@ window.FocusAudio = (() => {
     getState,
     onChange,
     onProgress,
-    setSkipHandler
+    onStreamProgress,
+    setSkipHandler,
+    setOnMusicEnded,
+    setOnStreamEnded
   };
 })();

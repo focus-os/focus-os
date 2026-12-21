@@ -9,7 +9,7 @@
   <title>Focus OS</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=14" />
+  <link rel="stylesheet" href="./styles.css?v=15" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -164,8 +164,12 @@
 
           <div class="audio-mix-row hidden" id="mix-music-row">
             <div class="audio-mix-top">
-              <span class="audio-mix-label">Music · <span id="mix-music-name">Off</span></span>
-              <button class="tiny-icon-btn" id="mix-music-clear" aria-label="Clear music">×</button>
+              <span class="audio-mix-label"><span id="mix-music-kind">Music</span> · <span id="mix-music-name">Off</span></span>
+              <div class="audio-mix-stream-actions">
+                <button class="audio-mini-ctrl hidden" id="mix-stream-playpause" aria-label="Play or pause stream">Pause</button>
+                <button class="audio-mini-ctrl hidden" id="mix-stream-mute" aria-label="Mute stream">Mute</button>
+                <button class="tiny-icon-btn" id="mix-music-clear" aria-label="Clear music">×</button>
+              </div>
             </div>
             <div class="audio-mix-slider-row">
               <input type="range" min="0" max="100" value="48" class="audio-slider" id="audio-music-vol" />
@@ -220,11 +224,19 @@
             <button class="hairline-btn" id="local-audio-import-btn">+ Import Audio</button>
             <input type="file" id="local-audio-input" accept="audio/*" multiple class="hidden" />
           </div>
+          <div class="playlist-tabs-bar" id="local-playlist-tabs"></div>
+          <div class="playlist-manage-bar hidden" id="local-playlist-manage">
+            <span class="muted-xs" id="local-playlist-label">Playlist</span>
+            <div class="row-actions">
+              <button class="text-action muted" id="local-pl-rename">Rename</button>
+              <button class="text-action danger" id="local-pl-delete">Delete ×</button>
+            </div>
+          </div>
           <div class="audio-local-status muted-xs hidden" id="local-audio-status"></div>
           <div class="audio-track-list music-track-list" id="local-track-list"></div>
         </div>
 
-        <!-- OPT-IN STREAM TAB PANEL -->
+        <!-- OPT-IN STREAM TAB PANEL (MOUNTS PERSISTENT #yt-persistent-host OVER #audio-stream-slot) -->
         <div class="audio-stream-panel music-stream-panel hidden" id="audio-stream-panel">
           <div class="audio-stream-input-row">
             <input type="url" class="embedded-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube / YouTube Music URL" autocomplete="off" spellcheck="false" />
@@ -236,24 +248,63 @@
             <div class="audio-stream-active-bar">
               <span class="audio-mix-label" id="audio-stream-active-label">Stream active</span>
               <div class="audio-stream-active-actions">
-                <a class="hairline-btn hidden" id="audio-stream-open-ext" href="#" target="_blank" rel="noopener noreferrer">Open in Browser</a>
+                <button class="audio-mini-ctrl hidden" id="stream-btn-chapters">+ Chapters</button>
+                <a class="hairline-btn hidden" id="audio-stream-open-ext" href="#" target="_blank" rel="noopener noreferrer">Open</a>
                 <button class="text-action muted" id="audio-stream-stop">Stop</button>
               </div>
             </div>
-            <div class="audio-stream-aspect">
-              <iframe
-                id="audio-stream-iframe"
-                title="Focus OS Study Stream"
-                allow="autoplay; encrypted-media; picture-in-picture"
-                allowfullscreen
-                referrerpolicy="strict-origin-when-cross-origin"
-              ></iframe>
+            <!-- Empty visual anchor: #yt-persistent-host floats directly over this box without ever moving the iframe -->
+            <div class="audio-stream-aspect" id="audio-stream-slot"></div>
+
+            <!-- Inbuilt Duration & Seek Slider -->
+            <div class="stream-seek-bar" id="stream-seek-bar">
+              <input type="range" min="0" max="100" step="1" value="0" class="audio-slider" id="stream-seek-slider" aria-label="Stream seek" />
+              <div class="stream-seek-meta tabular">
+                <span id="stream-time-cur">0:00</span>
+                <span class="stream-live-badge hidden" id="stream-live-badge">LIVE</span>
+                <span id="stream-time-dur">0:00</span>
+              </div>
+            </div>
+
+            <!-- Parsed Clickable Chapters -->
+            <div class="stream-chapters-section hidden" id="stream-chapters-section">
+              <div class="stream-chapters-head">
+                <span class="audio-mixer-title">CHAPTERS <span class="muted-xs tabular" id="stream-chapters-count"></span></span>
+                <div class="row-actions">
+                  <button class="audio-mini-ctrl" id="stream-ch-prev" aria-label="Previous chapter">Prev</button>
+                  <button class="audio-mini-ctrl" id="stream-ch-next" aria-label="Next chapter">Next</button>
+                  <button class="audio-mini-ctrl" id="stream-ch-edit">Edit</button>
+                </div>
+              </div>
+              <div class="stream-chapters-list" id="stream-chapters-list"></div>
             </div>
           </div>
 
-          <div class="audio-stream-presets-label">OFFICIAL STUDY STREAMS</div>
+          <div class="audio-stream-presets-head">
+            <span class="audio-stream-presets-label">RECOMMENDED STREAMS</span>
+            <button class="text-action muted hidden" id="stream-restore-presets">Restore defaults</button>
+          </div>
           <div class="audio-stream-presets" id="audio-stream-presets"></div>
-          <div class="muted-xs audio-stream-note">Local Rain &amp; Noise layers keep playing underneath.</div>
+
+          <!-- Custom Stream Playlists -->
+          <div class="stream-pl-section">
+            <div class="audio-stream-presets-head">
+              <span class="audio-stream-presets-label">STREAM PLAYLISTS</span>
+              <button class="playlist-tab-add" id="stream-pl-add-btn">+ Playlist</button>
+            </div>
+            <div class="playlist-tabs-bar hidden" id="stream-playlist-tabs"></div>
+            <div class="playlist-manage-bar hidden" id="stream-playlist-manage">
+              <span class="muted-xs" id="stream-playlist-label">Playlist</span>
+              <div class="row-actions">
+                <button class="audio-mini-ctrl hidden" id="stream-pl-add-current">+ Current</button>
+                <button class="text-action muted" id="stream-pl-rename">Rename</button>
+                <button class="text-action danger" id="stream-pl-delete">Delete ×</button>
+              </div>
+            </div>
+            <div class="stream-pl-items" id="stream-pl-items"></div>
+          </div>
+
+          <div class="muted-xs audio-stream-note">Nature &amp; Noise layers keep playing underneath.</div>
         </div>
       </section>
     </div>
@@ -377,7 +428,7 @@
 
       <div class="settings-row">
         <div class="settings-row-info">
-          <div class="settings-key">App cache (v14)</div>
+          <div class="settings-key">App cache (v15)</div>
           <div class="settings-sub">Reload latest files without touching your study data</div>
         </div>
         <button class="text-action" id="btn-force-refresh">Force Refresh</button>
@@ -612,12 +663,63 @@
     </div>
   </div>
 
-  <script src="./icons.js?v=14"></script>
-  <script src="./db.js?v=14"></script>
-  <script src="./audio.js?v=14"></script>
-  <script src="./stats-day.js?v=14"></script>
-  <script src="./stats-macro.js?v=14"></script>
-  <script src="./stats-extra.js?v=14"></script>
-  <script src="./app.js?v=14"></script>
+  <!-- MODAL: PASTE YOUTUBE TRACKLIST / CHAPTERS -->
+  <div class="modal-backdrop hidden" id="modal-chapters">
+    <div class="hairline-dialog">
+      <div class="dialog-title" id="ch-modal-title">Edit Chapters</div>
+      <div class="muted-xs" id="ch-modal-sub" style="margin:-10px 0 12px">Paste YouTube description or timestamps (MM:SS or HH:MM:SS).</div>
+      <textarea class="chapters-textarea" id="ch-textarea" placeholder="1. WYS - Snowman (00:15)&#10;[03:25] Fatb - Cotton Cloud&#10;07:45 - Idealism - Controlla&#10;1:01:05 Outro"></textarea>
+      <div class="muted-xs" id="ch-preview-count" style="margin-bottom:6px">0 chapters parsed</div>
+      <div class="chapters-preview hidden" id="ch-preview-list"></div>
+      <div class="dialog-actions">
+        <button class="text-action danger" id="ch-btn-clear">Clear</button>
+        <div class="dialog-actions-right">
+          <button class="text-action muted" id="ch-btn-cancel">Cancel</button>
+          <button class="text-action" id="ch-btn-save">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CREATE / RENAME PLAYLIST (LOCAL OR STREAM) -->
+  <div class="modal-backdrop hidden" id="modal-playlist-name">
+    <div class="hairline-dialog">
+      <div class="dialog-title" id="pl-modal-title">New Playlist</div>
+      <label class="field-label">Playlist name</label>
+      <input type="text" class="embedded-input" id="pl-modal-input" placeholder="e.g. Deep Focus Mixes" maxlength="48" />
+      <div class="dialog-actions">
+        <span></span>
+        <div class="dialog-actions-right">
+          <button class="text-action muted" id="pl-modal-cancel">Cancel</button>
+          <button class="text-action" id="pl-modal-save">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ASSIGN LOCAL TRACK TO PLAYLISTS -->
+  <div class="modal-backdrop hidden" id="modal-playlist-assign">
+    <div class="hairline-dialog">
+      <div class="dialog-title" id="pla-modal-title">Add to Playlist</div>
+      <div class="picker-list" id="pla-list"></div>
+      <div class="dialog-actions">
+        <button class="text-action" id="pla-btn-new">+ New Playlist</button>
+        <button class="text-action muted" id="pla-btn-close">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PERSISTENT YOUTUBE PLAYER HOST: Never reparented, never destroyed, never display:none -->
+  <div id="yt-persistent-host" class="yt-persistent-host" aria-hidden="true">
+    <div id="yt-player-mount"></div>
+  </div>
+
+  <script src="./icons.js?v=15"></script>
+  <script src="./db.js?v=15"></script>
+  <script src="./audio.js?v=15"></script>
+  <script src="./stats-day.js?v=15"></script>
+  <script src="./stats-macro.js?v=15"></script>
+  <script src="./stats-extra.js?v=15"></script>
+  <script src="./app.js?v=15"></script>
 </body>
 </html>

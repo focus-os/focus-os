@@ -1,7 +1,7 @@
-// Focus OS v14 — IndexedDB Offline Storage Engine
+// Focus OS v15 — IndexedDB Offline Storage Engine
 window.FocusDB = (() => {
   const DB_NAME = 'FocusOS_DB';
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   let db = null;
 
   const DEFAULT_SETTINGS = {
@@ -21,6 +21,12 @@ window.FocusDB = (() => {
     favoriteSounds: ['rainy_rhodes', 'nocturne_cm', 'light_rain'],
     savedMixes: [],
     lastStreamUrl: '',
+    dismissedStreamPresets: [],
+    savedStreams: [],
+    localPlaylists: [],
+    streamPlaylists: [],
+    streamVolume: 75,
+    streamMuted: false,
     soundVolume: 0.45,
     masterVolume: 1.0,
     musicVolume: 0.48,
@@ -61,6 +67,9 @@ window.FocusDB = (() => {
         if (!d.objectStoreNames.contains('localTracks')) {
           const lt = d.createObjectStore('localTracks', { keyPath: 'id' });
           lt.createIndex('addedAt', 'addedAt');
+        }
+        if (!d.objectStoreNames.contains('streamChapters')) {
+          d.createObjectStore('streamChapters', { keyPath: 'videoId' });
         }
       };
       req.onsuccess = async () => {
@@ -155,6 +164,27 @@ window.FocusDB = (() => {
     return del('localTracks', id);
   }
 
+  function getStreamChapters(videoId) {
+    if (!videoId) return Promise.resolve(null);
+    return getOne('streamChapters', videoId);
+  }
+
+  function getAllStreamChapters() {
+    return getAll('streamChapters');
+  }
+
+  function putStreamChapters(videoId, chapters) {
+    return put('streamChapters', {
+      videoId,
+      updatedAt: Date.now(),
+      chapters: Array.isArray(chapters) ? chapters : []
+    });
+  }
+
+  function delStreamChapters(videoId) {
+    return del('streamChapters', videoId);
+  }
+
   async function getSettings() {
     const rows = await getAll('meta');
     const found = rows.find((r) => r.key === 'settings');
@@ -190,14 +220,15 @@ window.FocusDB = (() => {
 
   // Default study-log backup strictly excludes localTracks binary blobs
   async function exportAll() {
-    const [events, subjects, sessions, breaks, settings] = await Promise.all([
+    const [events, subjects, sessions, breaks, settings, streamChapters] = await Promise.all([
       getAll('events'),
       getAll('subjects'),
       getAll('sessions'),
       getAll('breaks'),
-      getSettings()
+      getSettings(),
+      getAll('streamChapters').catch(() => [])
     ]);
-    return { version: 1, exportedAt: Date.now(), settings, subjects, events, sessions, breaks };
+    return { version: 2, exportedAt: Date.now(), settings, subjects, events, sessions, breaks, streamChapters };
   }
 
   async function importAll(payload) {
@@ -211,6 +242,12 @@ window.FocusDB = (() => {
     for (const ev of payload.events || []) await put('events', ev);
     for (const ses of payload.sessions || []) await put('sessions', ses);
     for (const br of payload.breaks || []) await put('breaks', br);
+    if (Array.isArray(payload.streamChapters)) {
+      await clearStore('streamChapters');
+      for (const ch of payload.streamChapters) {
+        if (ch && ch.videoId) await put('streamChapters', ch);
+      }
+    }
     if (payload.settings) {
       await saveSettings({ ...DEFAULT_SETTINGS, ...payload.settings });
     }
@@ -225,6 +262,10 @@ window.FocusDB = (() => {
     getLocalTrack,
     putLocalTrack,
     delLocalTrack,
+    getStreamChapters,
+    getAllStreamChapters,
+    putStreamChapters,
+    delStreamChapters,
     getSettings,
     saveSettings,
     getStudyDateKey,
