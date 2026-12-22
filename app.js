@@ -49,7 +49,8 @@
     localAudioError: false,
     activeLocalPlaylistId: 'all',
     activeStreamPlaylistId: null,
-    streamChaptersMap: {},  // videoId -> [{ timeSec, title }]
+    streamChaptersMap: {},  // videoId -> [{ timeSec, title }] (user-saved overrides in IndexedDB)
+    autoStreamChaptersMap: {}, // videoId -> [{ timeSec, title }] (auto-extracted by NativeStream)
     isScrubbingStream: false,
     chaptersModalVideoId: null,
     chaptersModalTitle: '',
@@ -75,9 +76,35 @@
     );
   }
 
+  function isNativeStreamMode() {
+    return Boolean(
+      window.FocusAudio
+      && typeof FocusAudio.isNativeStreamAvailable === 'function'
+      && FocusAudio.isNativeStreamAvailable()
+    );
+  }
+
+  function getEffectiveStreamChapters(videoId) {
+    if (!videoId) return [];
+    const custom = state.streamChaptersMap[videoId];
+    if (Array.isArray(custom) && custom.length > 0) return custom;
+    const auto = state.autoStreamChaptersMap[videoId];
+    return Array.isArray(auto) ? auto : [];
+  }
+
+  function hasCustomStreamChapters(videoId) {
+    const custom = state.streamChaptersMap[videoId];
+    return Boolean(videoId && Array.isArray(custom) && custom.length > 0);
+  }
+
   function initNativeShell() {
     if (!isNativeApp()) return;
     const plugins = (window.Capacitor && window.Capacitor.Plugins) || {};
+
+    if (plugins.NativeStream) {
+      const ytHost = $('yt-persistent-host');
+      if (ytHost && ytHost.parentNode) ytHost.parentNode.removeChild(ytHost);
+    }
 
     const verEl = $('set-app-version');
     const verSub = $('set-app-version-sub');
@@ -195,6 +222,16 @@
       }
       if (FocusAudio.setOnStreamEnded) {
         FocusAudio.setOnStreamEnded((videoId) => handleStreamEnded(videoId));
+      }
+      if (FocusAudio.setOnStreamMeta) {
+        FocusAudio.setOnStreamMeta((meta) => {
+          if (meta && meta.videoId && Array.isArray(meta.chapters) && meta.chapters.length > 0) {
+            state.autoStreamChaptersMap[meta.videoId] = meta.chapters;
+          }
+          if (state.view === 'music' || isAudioModalOpen()) {
+            renderMusicView();
+          }
+        });
       }
     }
 
@@ -1254,6 +1291,7 @@
   }
 
   function syncYtHostPosition() {
+    if (isNativeStreamMode()) return;
     const host = $('yt-persistent-host');
     if (!host || !window.FocusAudio) return;
     syncYtUiButtons();
@@ -1630,7 +1668,7 @@
     // Live-highlight active chapter without re-rendering list
     const st = FocusAudio.getState();
     const vid = st.stream && st.stream.videoId;
-    const chapters = vid ? (state.streamChaptersMap[vid] || []) : [];
+    const chapters = getEffectiveStreamChapters(vid);
     if (chapters.length > 0) {
       const activeIdx = getActiveChapterIndex(chapters, p.currentTime);
       document.querySelectorAll('#stream-chapters-list .stream-chapter-row').forEach((row, idx) => {
@@ -1660,23 +1698,63 @@
     }
 
     const frameWrap = $('audio-stream-frame-wrap');
+    const slotEl = $('audio-stream-slot');
+    const nativeCard = $('native-stream-card');
+    const nativeThumb = $('native-stream-thumb');
+    const nativeLive = $('native-stream-live');
+    const nativeTitle = $('native-stream-title');
+    const nativeUploader = $('native-stream-uploader');
+    const ytUiBtn = $('stream-btn-ytui');
     const extBtn = $('audio-stream-open-ext');
     const chBtn = $('stream-btn-chapters');
     const chSec = $('stream-chapters-section');
+    const chResetBtn = $('stream-ch-reset-auto');
     const activeStream = st.stream && st.stream.active ? st.stream : null;
+    const nativeMode = isNativeStreamMode();
+
+    if (slotEl) slotEl.classList.toggle('hidden', nativeMode);
+    if (nativeCard) nativeCard.classList.toggle('hidden', !nativeMode || !activeStream);
+    if (ytUiBtn) ytUiBtn.classList.toggle('hidden', nativeMode);
 
     if (activeStream) {
       frameWrap.classList.remove('hidden');
       $('audio-stream-active-label').textContent = activeStream.title || 'Stream active';
+      if (nativeMode && nativeCard) {
+        if (nativeTitle) nativeTitle.textContent = activeStream.title || 'YouTube Audio';
+        if (nativeUploader) {
+          nativeUploader.textContent = activeStream.loading
+            ? 'Extracting ad-free audio stream...'
+            : (activeStream.uploader || 'YouTube');
+        }
+        if (nativeLive) {
+          nativeLive.classList.toggle('hidden', !activeStream.isLive);
+        }
+        if (nativeThumb) {
+          if (activeStream.thumbnailUrl) {
+            if (nativeThumb.getAttribute('src') !== activeStream.thumbnailUrl) {
+              nativeThumb.setAttribute('src', activeStream.thumbnailUrl);
+            }
+            nativeThumb.classList.remove('hidden');
+          } else {
+            nativeThumb.removeAttribute('src');
+            nativeThumb.classList.add('hidden');
+          }
+        }
+      }
       if (extBtn) {
         extBtn.href = activeStream.url || '#';
         extBtn.classList.toggle('hidden', !activeStream.url);
       }
       const vid = activeStream.videoId;
-      const chapters = vid ? (state.streamChaptersMap[vid] || []) : [];
+      const chapters = getEffectiveStreamChapters(vid);
+      const hasAuto = Boolean(vid && Array.isArray(state.autoStreamChaptersMap[vid]) && state.autoStreamChaptersMap[vid].length > 0);
+      const hasCustom = hasCustomStreamChapters(vid);
       if (chBtn) {
         chBtn.classList.toggle('hidden', !vid);
         chBtn.textContent = chapters.length > 0 ? `Chapters (${chapters.length})` : '+ Chapters';
+      }
+      if (chResetBtn) {
+        chResetBtn.classList.toggle('hidden', !(hasCustom && hasAuto));
       }
       if (chSec) {
         chSec.classList.toggle('hidden', chapters.length === 0);
@@ -1696,6 +1774,7 @@
       frameWrap.classList.add('hidden');
       if (extBtn) extBtn.classList.add('hidden');
       if (chBtn) chBtn.classList.add('hidden');
+      if (chResetBtn) chResetBtn.classList.add('hidden');
       if (chSec) chSec.classList.add('hidden');
     }
 
@@ -1709,7 +1788,7 @@
     } else {
       $('audio-stream-presets').innerHTML = visiblePresets.map((p) => {
         const isActive = activeStream && activeStream.videoId && activeStream.videoId === p.videoId;
-        const chCount = p.videoId && state.streamChaptersMap[p.videoId] ? state.streamChaptersMap[p.videoId].length : 0;
+        const chCount = p.videoId ? getEffectiveStreamChapters(p.videoId).length : 0;
         return `
           <div class="audio-stream-preset-row">
             <button class="audio-stream-preset-btn ${isActive ? 'active' : ''}" data-stream-preset="${p.id}">
@@ -1756,7 +1835,7 @@
       } else {
         plItemsEl.innerHTML = curPl.items.map((it) => {
           const isActive = activeStream && activeStream.videoId && activeStream.videoId === it.videoId;
-          const chCount = it.videoId && state.streamChaptersMap[it.videoId] ? state.streamChaptersMap[it.videoId].length : 0;
+          const chCount = it.videoId ? getEffectiveStreamChapters(it.videoId).length : 0;
           return `
             <div class="stream-pl-item-row">
               <button class="audio-stream-preset-btn ${isActive ? 'active' : ''}" data-play-stream-item="${escapeHtml(it.id)}">
@@ -1894,11 +1973,14 @@
     const primaryTrk = mTrk || a1Trk || a2Trk;
     if (activeStream) {
       const ambSuffix = ambTrks.length > 0 ? ` · +${ambTrks.map((t) => t.name).join(' + ')}` : '';
-      $('music-np-genre').textContent = `YouTube Stream${ambSuffix}`;
+      const srcLabel = activeStream.nativeEngine ? 'Native Audio · Ad-Free' : 'YouTube Stream';
+      $('music-np-genre').textContent = `${srcLabel}${ambSuffix}`;
       $('music-np-title').textContent = activeStream.title || 'YouTube Stream';
       $('music-np-sub').textContent = activeStream.loading
-        ? 'Connecting to YouTube player...'
-        : (activeStream.isLive ? 'Live stream · Independent ambient layers active' : 'YouTube stream · Scrub or jump chapters in Stream tab');
+        ? (activeStream.nativeEngine ? 'Extracting ad-free audio stream...' : 'Connecting to YouTube player...')
+        : (activeStream.nativeEngine
+          ? `${activeStream.uploader || 'YouTube'}${activeStream.isLive ? ' · Live' : ' · Lockscreen & background active'}`
+          : (activeStream.isLive ? 'Live stream · Independent ambient layers active' : 'YouTube stream · Scrub or jump chapters in Stream tab'));
     } else if (primaryTrk) {
       const genreName = primaryTrk.local ? 'Local' : (FocusAudio.getGenre(primaryTrk.genre)?.name || 'Study Audio');
       const ambSuffix = (mTrk && ambTrks.length > 0)
@@ -2122,7 +2204,7 @@
     state.chaptersModalTitle = title || videoId;
     $('ch-modal-title').textContent = 'Edit Chapters';
     $('ch-modal-sub').textContent = `${state.chaptersModalTitle} · Paste YouTube description or timestamps.`;
-    const existing = state.streamChaptersMap[videoId] || [];
+    const existing = getEffectiveStreamChapters(videoId);
     $('ch-textarea').value = existing.map((c) => `${fmtMinSec(c.timeSec)} ${c.title}`).join('\n');
     updateChaptersPreview();
     $('modal-chapters').classList.remove('hidden');
@@ -2983,44 +3065,60 @@
       syncYtUiButtons();
       syncYtHostPosition();
     };
-    $('stream-btn-ytui').addEventListener('click', handleToggleYtUi);
-    $('yt-hud-ytui').addEventListener('click', (e) => {
-      e.stopPropagation();
-      handleToggleYtUi();
-    });
-    $('yt-tap-shield').addEventListener('click', () => {
-      const host = $('yt-persistent-host');
-      if (!host || host.classList.contains('native-ui')) return;
-      if (host.classList.contains('hud-open')) hideYtHud();
-      else showYtHudAutoFade();
-    });
-    $('yt-overlay-hud').addEventListener('click', (e) => {
-      if (e.target === $('yt-overlay-hud')) hideYtHud();
-    });
-    $('yt-hud-playpause').addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (!window.FocusAudio) return;
-      const st = FocusAudio.getState();
-      if (st.stream.active && (st.stream.playerState === 1 || st.stream.loading) && !st.paused) {
-        FocusAudio.pauseStream();
-      } else {
-        FocusAudio.resumeStream();
-      }
-      showYtHudAutoFade();
-    });
-    $('yt-hud-fullscreen').addEventListener('click', (e) => {
-      e.stopPropagation();
-      const host = $('yt-persistent-host');
-      if (!host) return;
-      try {
-        if (document.fullscreenElement) {
-          document.exitFullscreen().catch(() => {});
-        } else if (host.requestFullscreen) {
-          host.requestFullscreen().catch(() => {});
+    const streamYtUiBtn = $('stream-btn-ytui');
+    if (streamYtUiBtn) streamYtUiBtn.addEventListener('click', handleToggleYtUi);
+    const ytHudYtUi = $('yt-hud-ytui');
+    if (ytHudYtUi) {
+      ytHudYtUi.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleToggleYtUi();
+      });
+    }
+    const ytTapShield = $('yt-tap-shield');
+    if (ytTapShield) {
+      ytTapShield.addEventListener('click', () => {
+        const host = $('yt-persistent-host');
+        if (!host || host.classList.contains('native-ui')) return;
+        if (host.classList.contains('hud-open')) hideYtHud();
+        else showYtHudAutoFade();
+      });
+    }
+    const ytOverlayHud = $('yt-overlay-hud');
+    if (ytOverlayHud) {
+      ytOverlayHud.addEventListener('click', (e) => {
+        if (e.target === ytOverlayHud) hideYtHud();
+      });
+    }
+    const ytHudPlayPause = $('yt-hud-playpause');
+    if (ytHudPlayPause) {
+      ytHudPlayPause.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!window.FocusAudio) return;
+        const st = FocusAudio.getState();
+        if (st.stream.active && (st.stream.playerState === 1 || st.stream.loading) && !st.paused) {
+          FocusAudio.pauseStream();
+        } else {
+          FocusAudio.resumeStream();
         }
-      } catch (_) {}
-      showYtHudAutoFade();
-    });
+        showYtHudAutoFade();
+      });
+    }
+    const ytHudFullscreen = $('yt-hud-fullscreen');
+    if (ytHudFullscreen) {
+      ytHudFullscreen.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const host = $('yt-persistent-host');
+        if (!host) return;
+        try {
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+          } else if (host.requestFullscreen) {
+            host.requestFullscreen().catch(() => {});
+          }
+        } catch (_) {}
+        showYtHudAutoFade();
+      });
+    }
 
     $('stream-btn-chapters').addEventListener('click', () => {
       const st = FocusAudio.getState();
@@ -3037,7 +3135,7 @@
     const jumpChapterDelta = (delta) => {
       const st = FocusAudio.getState();
       const vid = st.stream && st.stream.videoId;
-      const chapters = vid ? (state.streamChaptersMap[vid] || []) : [];
+      const chapters = getEffectiveStreamChapters(vid);
       if (chapters.length === 0) return;
       const curIdx = getActiveChapterIndex(chapters, st.stream.currentTime || 0);
       const nextIdx = Math.min(chapters.length - 1, Math.max(0, curIdx + delta));
@@ -3045,6 +3143,23 @@
     };
     $('stream-ch-prev').addEventListener('click', () => jumpChapterDelta(-1));
     $('stream-ch-next').addEventListener('click', () => jumpChapterDelta(1));
+    const chResetAutoBtn = $('stream-ch-reset-auto');
+    if (chResetAutoBtn) {
+      chResetAutoBtn.addEventListener('click', async () => {
+        const st = FocusAudio.getState();
+        const vid = st.stream && st.stream.videoId;
+        if (!vid) return;
+        delete state.streamChaptersMap[vid];
+        if (FocusDB.delStreamChapters) await FocusDB.delStreamChapters(vid);
+        renderMusicView();
+      });
+    }
+    const nativeThumbEl = $('native-stream-thumb');
+    if (nativeThumbEl) {
+      nativeThumbEl.addEventListener('error', () => {
+        nativeThumbEl.classList.add('hidden');
+      });
+    }
     $('stream-chapters-list').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-seek-chapter]');
       if (!btn || !window.FocusAudio) return;

@@ -9,7 +9,7 @@
   <title>Focus OS</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=16" />
+  <link rel="stylesheet" href="./styles.css?v=17" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -274,8 +274,21 @@
                 <button class="text-action muted" id="audio-stream-stop">Stop</button>
               </div>
             </div>
-            <!-- Empty visual anchor: #yt-persistent-host floats directly over this box without ever moving the iframe -->
+            <!-- Empty visual anchor: #yt-persistent-host floats directly over this box without ever moving the iframe (Web PWA only) -->
             <div class="audio-stream-aspect" id="audio-stream-slot"></div>
+
+            <!-- Native Android ad-free audio card (shown when NativeStream plugin is active; hides #audio-stream-slot) -->
+            <div class="native-stream-card hidden" id="native-stream-card">
+              <img class="native-stream-thumb hidden" id="native-stream-thumb" alt="" />
+              <div class="native-stream-meta">
+                <div class="native-stream-badge-row">
+                  <span class="native-stream-badge">NATIVE AUDIO · AD-FREE</span>
+                  <span class="native-stream-live hidden" id="native-stream-live">LIVE</span>
+                </div>
+                <div class="native-stream-title" id="native-stream-title">YouTube Audio</div>
+                <div class="native-stream-uploader" id="native-stream-uploader">Connecting...</div>
+              </div>
+            </div>
 
             <!-- Inbuilt Duration & Seek Slider -->
             <div class="stream-seek-bar" id="stream-seek-bar">
@@ -294,6 +307,7 @@
                 <div class="row-actions">
                   <button class="audio-mini-ctrl" id="stream-ch-prev" aria-label="Previous chapter">Prev</button>
                   <button class="audio-mini-ctrl" id="stream-ch-next" aria-label="Next chapter">Next</button>
+                  <button class="audio-mini-ctrl hidden" id="stream-ch-reset-auto" title="Restore auto-extracted chapters">Reset Auto</button>
                   <button class="audio-mini-ctrl" id="stream-ch-edit">Edit</button>
                 </div>
               </div>
@@ -432,7 +446,7 @@
 
       <div class="settings-row">
         <div class="settings-row-info">
-          <div class="settings-key" id="set-app-version">App cache (v16)</div>
+          <div class="settings-key" id="set-app-version">App cache (v17)</div>
           <div class="settings-sub" id="set-app-version-sub">Reload latest files without touching your study data</div>
         </div>
         <button class="text-action" id="btn-force-refresh">Force Refresh</button>
@@ -726,12 +740,12 @@
     </div>
   </div>
 
-  <script src="./icons.js?v=16"></script>
-  <script src="./db.js?v=16"></script>
-  <script src="./audio.js?v=16"></script>
-  <script src="./stats-day.js?v=16"></script>
-  <script src="./stats-macro.js?v=16"></script>
-  <script src="./stats-extra.js?v=16"></script>
-  <script src="./app.js?v=16"></script>
+  <script src="./icons.js?v=17"></script>
+  <script src="./db.js?v=17"></script>
+  <script src="./audio.js?v=17"></script>
+  <script src="./stats-day.js?v=17"></script>
+  <script src="./stats-macro.js?v=17"></script>
+  <script src="./stats-extra.js?v=17"></script>
+  <script src="./app.js?v=17"></script>
 </body>
 </html>
