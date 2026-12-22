@@ -330,6 +330,13 @@
           }
         });
       }
+      if (FocusAudio.setOnLocalMetaUpdated) {
+        FocusAudio.setOnLocalMetaUpdated(() => {
+          refreshLocalTracksMeta().then(() => {
+            if (state.view === 'music' || isAudioModalOpen()) renderMusicView();
+          });
+        });
+      }
     }
 
     const savedActive = localStorage.getItem(ACTIVE_TIMER_KEY);
@@ -926,19 +933,34 @@
     const s = Math.floor((rem % 60000) / 1000);
     const cs = Math.floor((rem % 1000) / 10);
 
+    const digitsEl = $('ef-digits');
     const unitsEl = $('ef-units');
     if (state.focusFormat === 0) {
-      $('ef-digits').textContent = `${String(d).padStart(2, '0')} : ${String(h).padStart(2, '0')} : ${String(m).padStart(2, '0')} : ${String(s).padStart(2, '0')}`;
-      unitsEl.innerHTML = '<span>DAYS</span><span>HRS</span><span>MIN</span><span>SEC</span>';
-      unitsEl.classList.remove('hidden');
+      const dStr = String(d).padStart(2, '0');
+      const hStr = String(h).padStart(2, '0');
+      const mStr = String(m).padStart(2, '0');
+      const sStr = String(s).padStart(2, '0');
+      digitsEl.className = `focus-digits tabular mode-dhms${d >= 1000 ? ' is-long' : ''}`;
+      digitsEl.innerHTML = `<div class="focus-cd-grid">`
+        + `<div class="focus-cd-col"><span class="focus-cd-num">${dStr}</span><span class="focus-cd-lbl">DAYS</span></div>`
+        + `<span class="focus-cd-sep">:</span>`
+        + `<div class="focus-cd-col"><span class="focus-cd-num">${hStr}</span><span class="focus-cd-lbl">HRS</span></div>`
+        + `<span class="focus-cd-sep">:</span>`
+        + `<div class="focus-cd-col"><span class="focus-cd-num">${mStr}</span><span class="focus-cd-lbl">MIN</span></div>`
+        + `<span class="focus-cd-sep">:</span>`
+        + `<div class="focus-cd-col"><span class="focus-cd-num">${sStr}</span><span class="focus-cd-lbl">SEC</span></div>`
+        + `</div>`;
+      unitsEl.classList.add('hidden');
       $('ef-btn-format').textContent = 'Format: D:H:M:S';
     } else if (state.focusFormat === 1) {
       const totalH = Math.floor(rem / 3600000);
-      $('ef-digits').textContent = `${totalH}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+      digitsEl.className = `focus-digits tabular mode-hours${totalH >= 10000 ? ' is-long' : ''}`;
+      digitsEl.textContent = `${totalH}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
       unitsEl.classList.add('hidden');
       $('ef-btn-format').textContent = 'Format: Total Hrs';
     } else {
-      $('ef-digits').textContent = `${String(d).padStart(2, '0')}:${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+      digitsEl.className = `focus-digits tabular mode-cs${d >= 1000 ? ' is-long' : ''}`;
+      digitsEl.textContent = `${String(d).padStart(2, '0')}:${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
       unitsEl.classList.add('hidden');
       $('ef-btn-format').textContent = 'Format: Centisec';
     }
@@ -1557,6 +1579,63 @@
     renderMusicView();
   }
 
+  async function importNativeLocalAudioFiles() {
+    const plugin = isNativeStreamMode() ? window.Capacitor.Plugins.NativeStream : null;
+    if (!plugin || !plugin.pickLocalAudioFiles || !FocusDB.putLocalTrack) return;
+    state.localAudioError = false;
+    state.localAudioStatus = 'Opening audio picker...';
+    renderMusicView();
+
+    try {
+      const res = await plugin.pickLocalAudioFiles();
+      if (!res || res.cancelled || !Array.isArray(res.tracks) || res.tracks.length === 0) {
+        state.localAudioStatus = '';
+        renderMusicView();
+        return;
+      }
+      const activePl = state.activeLocalPlaylistId !== 'all'
+        ? (state.settings.localPlaylists || []).find((pl) => pl.id === state.activeLocalPlaylistId)
+        : null;
+
+      let added = 0;
+      for (const tr of res.tracks) {
+        if (!tr || !tr.id || !tr.filePath) continue;
+        await FocusDB.putLocalTrack({
+          id: tr.id,
+          title: (tr.title || 'Untitled Audio').slice(0, 100),
+          artist: (tr.artist || 'Local Audio').slice(0, 80),
+          mimeType: tr.mimeType || 'audio/mpeg',
+          size: Number(tr.size) || 0,
+          durationSec: Number(tr.durationSec) || 0,
+          filePath: tr.filePath,
+          artworkPath: tr.artworkPath || '',
+          addedAt: Number(tr.addedAt) || Date.now()
+        });
+        if (activePl) {
+          if (!Array.isArray(activePl.trackIds)) activePl.trackIds = [];
+          activePl.trackIds.push(tr.id);
+        }
+        added++;
+      }
+
+      if (activePl && added > 0) {
+        await FocusDB.saveSettings(state.settings);
+      }
+      await refreshLocalTracksMeta();
+      if (added > 0) {
+        state.localAudioError = false;
+        state.localAudioStatus = `Imported ${added} track${added > 1 ? 's' : ''} offline.`;
+      } else {
+        state.localAudioError = true;
+        state.localAudioStatus = 'Could not import audio file(s).';
+      }
+    } catch (err) {
+      state.localAudioError = true;
+      state.localAudioStatus = (err && (err.message || err.errorMessage)) || 'Could not import audio file(s).';
+    }
+    renderMusicView();
+  }
+
   function getActiveLocalPlaylistTracks() {
     const allLocal = (window.FocusAudio && FocusAudio.localTracks) ? FocusAudio.localTracks : [];
     if (state.activeLocalPlaylistId === 'all') return allLocal;
@@ -1715,14 +1794,30 @@
       await FocusAudio.ensureCatalogLoaded();
     }
     const allMusic = FocusAudio.getAllTracks().filter((t) => t.layer === 'music');
+    const builtinMusic = allMusic.filter((t) => t.builtin);
+    const localPool = getActiveLocalPlaylistTracks();
+    const allLocal = FocusAudio.localTracks || [];
     const favs = state.settings.favoriteSounds || [];
     const favMusic = allMusic.filter((t) => favs.includes(t.id));
-    const localPool = getActiveLocalPlaylistTracks();
+
     let pool = allMusic;
-    if (state.audioGenre === 'favorites' && favMusic.length > 0) pool = favMusic;
-    else if (state.audioGenre === 'local' && localPool.length > 0) pool = localPool;
-    else if (state.audioGenre === 'builtin' && state.builtinFilter !== 'all') {
-      const filtered = allMusic.filter((t) => t.builtin && t.genre === state.builtinFilter);
+    if (st.primarySource === 'local') {
+      pool = localPool.length > 0 ? localPool : allLocal;
+    } else if (st.primarySource === 'builtin') {
+      if (state.audioGenre === 'favorites' && favMusic.some((t) => t.id === st.musicId)) {
+        pool = favMusic;
+      } else if (state.builtinFilter !== 'all') {
+        const filtered = builtinMusic.filter((t) => t.genre === state.builtinFilter);
+        pool = filtered.some((t) => t.id === st.musicId) ? filtered : builtinMusic;
+      } else {
+        pool = builtinMusic.length > 0 ? builtinMusic : allMusic;
+      }
+    } else if (state.audioGenre === 'favorites' && favMusic.length > 0) {
+      pool = favMusic;
+    } else if (state.audioGenre === 'local' && localPool.length > 0) {
+      pool = localPool;
+    } else if (state.audioGenre === 'builtin' && state.builtinFilter !== 'all') {
+      const filtered = builtinMusic.filter((t) => t.genre === state.builtinFilter);
       if (filtered.length > 0) pool = filtered;
     }
     if (pool.length === 0) return;
@@ -2037,10 +2132,14 @@
       : '';
 
     const loadMsg = t.local ? 'Loading local file...' : (t.layer === 'music' ? 'Loading studio loop...' : 'Preparing nature loop...');
+    const artHtml = (t.local && t.artworkUrl)
+      ? `<img class="audio-track-art" src="${escapeHtml(t.artworkUrl)}" alt="" loading="lazy" decoding="async" onerror="this.remove()" />`
+      : '';
     return `
       <div class="audio-track-row ${isRowPlaying ? 'playing' : ''} ${isRendering ? 'rendering' : ''}">
         <button class="audio-track-main" data-play-track="${escapeHtml(t.id)}">
           <span class="audio-play-dot"></span>
+          ${artHtml}
           <div class="audio-track-text">
             <div class="audio-track-name">${escapeHtml(t.name)}${badge}</div>
             <div class="audio-track-sub">${isRendering ? loadMsg : escapeHtml(t.sub)}</div>
@@ -2144,6 +2243,24 @@
       $('music-np-genre').textContent = 'Study Audio';
       $('music-np-title').textContent = 'Nothing playing';
       $('music-np-sub').textContent = 'Select a track, local file, stream, or ambient layer';
+    }
+
+    const npArt = $('music-np-art');
+    if (npArt) {
+      const showLocalArt = !activeStream && primaryTrk && primaryTrk.local && primaryTrk.artworkUrl;
+      if (showLocalArt) {
+        if (npArt.getAttribute('src') !== primaryTrk.artworkUrl) {
+          npArt.src = primaryTrk.artworkUrl;
+        }
+        npArt.onerror = () => {
+          npArt.classList.add('hidden');
+          npArt.removeAttribute('src');
+        };
+        npArt.classList.remove('hidden');
+      } else {
+        npArt.classList.add('hidden');
+        npArt.removeAttribute('src');
+      }
     }
 
     const playBtn = $('music-btn-playpause');
@@ -2970,6 +3087,10 @@
 
     // Local audio import + Local playlist tabs & actions
     $('local-audio-import-btn').addEventListener('click', () => {
+      if (isNativeStreamMode() && window.Capacitor.Plugins.NativeStream.pickLocalAudioFiles) {
+        importNativeLocalAudioFiles();
+        return;
+      }
       const input = $('local-audio-input');
       if (input) input.click();
     });
@@ -3027,7 +3148,13 @@
       const delLocalBtn = e.target.closest('[data-delete-local]');
       if (delLocalBtn) {
         const lid = delLocalBtn.dataset.deleteLocal;
+        const meta = (state.localTracksMeta || []).find((x) => x.id === lid)
+          || (window.FocusAudio && FocusAudio.getTrack(lid))
+          || null;
         if (window.FocusAudio && FocusAudio.getState().musicId === lid) FocusAudio.stopLayer('music');
+        if (meta && (meta.filePath || meta.artworkPath) && window.FocusAudio && FocusAudio.deleteNativeLocalFile) {
+          await FocusAudio.deleteNativeLocalFile(meta.filePath, meta.artworkPath);
+        }
         if (FocusDB.delLocalTrack) await FocusDB.delLocalTrack(lid);
         state.settings.favoriteSounds = (state.settings.favoriteSounds || []).filter((x) => x !== lid);
         (state.settings.localPlaylists || []).forEach((pl) => {

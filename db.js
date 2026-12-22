@@ -142,9 +142,12 @@ window.FocusDB = (() => {
           list.push({
             id: v.id,
             title: v.title || 'Untitled Audio',
+            artist: v.artist || 'Local Audio',
             mimeType: v.mimeType || 'audio/*',
             size: Number(v.size) || 0,
             durationSec: Number(v.durationSec) || 0,
+            filePath: v.filePath || '',
+            artworkPath: v.artworkPath || '',
             addedAt: Number(v.addedAt) || 0
           });
         }

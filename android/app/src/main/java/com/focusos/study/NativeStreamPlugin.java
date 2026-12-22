@@ -3,14 +3,24 @@ package com.focusos.study;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ComponentName;
+import android.content.ContentResolver;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.text.Html;
+import android.util.Base64;
+import android.webkit.MimeTypeMap;
 
+import androidx.activity.result.ActivityResult;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
@@ -31,6 +41,7 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.MoreExecutors;
@@ -45,12 +56,18 @@ import org.schabi.newpipe.extractor.stream.StreamSegment;
 import org.schabi.newpipe.extractor.stream.StreamType;
 import org.schabi.newpipe.extractor.stream.VideoStream;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -68,7 +85,12 @@ public class NativeStreamPlugin extends Plugin {
     private static final Pattern URL_SCRUB_PATTERN = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
     private static final Pattern BARE_DIGITS_PATTERN = Pattern.compile("^\\d+$");
 
+    private static final int MAX_ART_PX = 512;
+    private static final String DIR_LOCAL_AUDIO = "local_audio";
+    private static final String DIR_LOCAL_ART = "local_art";
+
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService localIoExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private MediaController mediaController;
@@ -79,6 +101,9 @@ public class NativeStreamPlugin extends Plugin {
 
     private volatile float targetVolume = 0.75f;
     private volatile boolean isMuted = false;
+    private volatile String currentSourceMode = ""; // "builtin" | "local" | "stream" | ""
+    private volatile String currentTrackId = "";
+    private volatile String currentArtworkPath = "";
     private volatile String currentVideoId = null;
     private volatile String currentTitle = "";
     private volatile String currentUploader = "";
@@ -189,6 +214,12 @@ public class NativeStreamPlugin extends Plugin {
         }
 
         @Override
+        public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+            if (!hasActiveTrack) return;
+            emitStateChange(false);
+        }
+
+        @Override
         public void onPlaybackStateChanged(int playbackState) {
             if (!hasActiveTrack) return;
             if (playbackState == Player.STATE_BUFFERING) {
@@ -208,6 +239,8 @@ public class NativeStreamPlugin extends Plugin {
                 emitStateChange(true);
                 JSObject endedPayload = new JSObject();
                 endedPayload.put("videoId", currentVideoId != null ? currentVideoId : "");
+                endedPayload.put("sourceMode", currentSourceMode != null ? currentSourceMode : "");
+                endedPayload.put("trackId", currentTrackId != null ? currentTrackId : "");
                 notifyListeners("ended", endedPayload);
             } else if (playbackState == Player.STATE_IDLE) {
                 isBuffering = false;
@@ -218,7 +251,8 @@ public class NativeStreamPlugin extends Plugin {
         @Override
         public void onPlayerError(@NonNull PlaybackException error) {
             // Try at most 1 secondary URL from the SAME already-fetched StreamInfo on HTTP 403/410
-            if (hasActiveTrack && !fallbackAttempted && fallbackCandidate != null && isHttpBlockedError(error) && attachedPlayer != null) {
+            if (hasActiveTrack && "stream".equals(currentSourceMode) && !fallbackAttempted
+                    && fallbackCandidate != null && isHttpBlockedError(error) && attachedPlayer != null) {
                 fallbackAttempted = true;
                 ResolvedMedia secondary = fallbackCandidate;
                 fallbackCandidate = null;
@@ -250,6 +284,8 @@ public class NativeStreamPlugin extends Plugin {
             JSObject payload = new JSObject();
             payload.put("message", toUserFriendlyError(error, "Playback error"));
             payload.put("videoId", currentVideoId != null ? currentVideoId : "");
+            payload.put("sourceMode", currentSourceMode != null ? currentSourceMode : "");
+            payload.put("trackId", currentTrackId != null ? currentTrackId : "");
             notifyListeners("error", payload);
             emitStateChange(false);
         }
@@ -259,6 +295,7 @@ public class NativeStreamPlugin extends Plugin {
     public void load() {
         super.load();
         FocusAudioService.setMediaActionListener(action -> mainHandler.post(() -> {
+            if (!hasActiveTrack && ("play".equals(action) || "pause".equals(action))) return;
             JSObject payload = new JSObject();
             payload.put("action", action);
             notifyListeners("mediaAction", payload);
@@ -276,6 +313,7 @@ public class NativeStreamPlugin extends Plugin {
         }
         mediaController = null;
         executor.shutdownNow();
+        localIoExecutor.shutdownNow();
         super.handleOnDestroy();
     }
 
@@ -375,6 +413,7 @@ public class NativeStreamPlugin extends Plugin {
         JSObject obj = new JSObject();
         Player p = attachedPlayer;
         boolean playing = p != null && p.isPlaying();
+        boolean playWhenReady = p != null && p.getPlayWhenReady();
         long curSec = 0L;
         long durSec = currentDurationSec;
         if (p != null) {
@@ -385,7 +424,10 @@ public class NativeStreamPlugin extends Plugin {
                 if (dMs > 0) durSec = dMs / 1000L;
             }
         }
+        obj.put("sourceMode", currentSourceMode != null ? currentSourceMode : "");
+        obj.put("trackId", currentTrackId != null ? currentTrackId : "");
         obj.put("isPlaying", playing);
+        obj.put("playWhenReady", playWhenReady);
         obj.put("isBuffering", isBuffering);
         obj.put("currentTimeSec", curSec);
         obj.put("durationSec", currentIsLive ? 0L : durSec);
@@ -396,6 +438,7 @@ public class NativeStreamPlugin extends Plugin {
         obj.put("title", currentTitle != null ? currentTitle : "");
         obj.put("uploader", currentUploader != null ? currentUploader : "");
         obj.put("thumbnailUrl", currentThumbnailUrl != null ? currentThumbnailUrl : "");
+        obj.put("artworkPath", currentArtworkPath != null ? currentArtworkPath : "");
         obj.put("ended", ended);
         return obj;
     }
@@ -662,6 +705,9 @@ public class NativeStreamPlugin extends Plugin {
                             call.reject("Player unavailable");
                             return;
                         }
+                        currentSourceMode = "stream";
+                        currentTrackId = videoId;
+                        currentArtworkPath = "";
                         currentVideoId = videoId;
                         currentTitle = title;
                         currentUploader = uploader;
@@ -693,6 +739,7 @@ public class NativeStreamPlugin extends Plugin {
                             itemBuilder.setMimeType(primary.mimeType);
                         }
 
+                        attachedPlayer.setRepeatMode(Player.REPEAT_MODE_OFF);
                         attachedPlayer.setMediaItem(itemBuilder.build());
                         applyVolumeLocked(attachedPlayer);
                         if (pendingStartAtMs > 0L) {
@@ -764,6 +811,10 @@ public class NativeStreamPlugin extends Plugin {
             fallbackAttempted = false;
             pendingStartAtMs = 0L;
             stopPolling();
+            currentSourceMode = "";
+            currentTrackId = "";
+            currentArtworkPath = "";
+            currentMediaMetadata = null;
             currentVideoId = null;
             currentTitle = "";
             currentUploader = "";
@@ -771,9 +822,11 @@ public class NativeStreamPlugin extends Plugin {
             currentDurationSec = 0L;
             currentIsLive = false;
             if (attachedPlayer != null) {
+                attachedPlayer.setPlayWhenReady(false);
                 attachedPlayer.stop();
                 attachedPlayer.clearMediaItems();
             }
+            FocusAudioService.dismissNotificationIfIdle();
             emitStateChange(false);
             call.resolve();
         });
@@ -822,5 +875,541 @@ public class NativeStreamPlugin extends Plugin {
     @PluginMethod
     public void getState(PluginCall call) {
         mainHandler.post(() -> call.resolve(buildStateObject(false)));
+    }
+
+    @PluginMethod
+    public void setRepeatMode(PluginCall call) {
+        boolean loop = Boolean.TRUE.equals(call.getBoolean("loop", true));
+        mainHandler.post(() -> {
+            if (attachedPlayer != null) {
+                attachedPlayer.setRepeatMode(loop ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+            }
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void playAsset(PluginCall call) {
+        String rawPath = call.getString("assetPath", "");
+        if (rawPath == null || rawPath.trim().isEmpty()) {
+            call.reject("Missing assetPath");
+            return;
+        }
+        String clean = rawPath.trim().replace('\\', '/');
+        while (clean.startsWith("./")) clean = clean.substring(2);
+        while (clean.startsWith("/")) clean = clean.substring(1);
+        if (clean.startsWith("public/")) clean = clean.substring("public/".length());
+        if (clean.isEmpty() || clean.contains("..")) {
+            call.reject("Invalid assetPath");
+            return;
+        }
+        final String cleanRelativePath = clean;
+        final String uriStr = "asset:///public/" + cleanRelativePath;
+        final String title = safeNonEmpty(call.getString("title", ""), "Focus OS Audio");
+        final String artist = safeNonEmpty(call.getString("artist", ""), "Focus OS");
+        final String trackId = safeNonEmpty(call.getString("trackId", ""), cleanRelativePath);
+        final boolean loop = !Boolean.FALSE.equals(call.getBoolean("loop", true));
+        final int seq = ++requestSeq;
+
+        requestNotificationsIfNeeded();
+
+        ensureMediaController(() -> {
+            if (seq != requestSeq) {
+                call.resolve(new JSObject().put("cancelled", true));
+                return;
+            }
+            mainHandler.post(() -> {
+                if (attachedPlayer == null) {
+                    isBuffering = false;
+                    call.reject("Player unavailable");
+                    return;
+                }
+                currentSourceMode = "builtin";
+                currentTrackId = trackId;
+                currentArtworkPath = "";
+                currentVideoId = null;
+                currentTitle = title;
+                currentUploader = artist;
+                currentThumbnailUrl = "";
+                currentDurationSec = 0L;
+                currentIsLive = false;
+                hasActiveTrack = true;
+                isBuffering = true;
+                fallbackCandidate = null;
+                fallbackAttempted = false;
+                pendingStartAtMs = 0L;
+                currentMediaId = trackId;
+
+                currentMediaMetadata = new MediaMetadata.Builder()
+                        .setTitle(title)
+                        .setArtist(artist)
+                        .setAlbumTitle("Focus OS")
+                        .build();
+
+                MediaItem item = new MediaItem.Builder()
+                        .setMediaId(currentMediaId)
+                        .setUri(Uri.parse(uriStr))
+                        .setMediaMetadata(currentMediaMetadata)
+                        .build();
+
+                attachedPlayer.setRepeatMode(loop ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+                attachedPlayer.setMediaItem(item);
+                applyVolumeLocked(attachedPlayer);
+                attachedPlayer.prepare();
+                attachedPlayer.setPlayWhenReady(true);
+                startPolling();
+                emitStateChange(false);
+
+                JSObject res = new JSObject();
+                res.put("ok", true);
+                res.put("uri", uriStr);
+                call.resolve(res);
+            });
+        }, errMsg -> {
+            isBuffering = false;
+            call.reject(errMsg);
+        });
+    }
+
+    @PluginMethod
+    public void pickLocalAudioFiles(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("audio/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(call, intent, "handlePickLocalAudioResult");
+        } catch (Exception e) {
+            call.reject(toUserFriendlyError(e, "Could not open file picker"));
+        }
+    }
+
+    @ActivityCallback
+    private void handlePickLocalAudioResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result == null || result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
+            JSObject res = new JSObject();
+            res.put("tracks", new JSArray());
+            res.put("cancelled", true);
+            call.resolve(res);
+            return;
+        }
+        Intent data = result.getData();
+        List<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) {
+            int count = data.getClipData().getItemCount();
+            for (int i = 0; i < count; i++) {
+                Uri u = data.getClipData().getItemAt(i).getUri();
+                if (u != null) uris.add(u);
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        if (uris.isEmpty()) {
+            JSObject res = new JSObject();
+            res.put("tracks", new JSArray());
+            res.put("cancelled", true);
+            call.resolve(res);
+            return;
+        }
+
+        final Context appCtx = getContext().getApplicationContext();
+        localIoExecutor.execute(() -> {
+            JSArray tracks = new JSArray();
+            File audioDir = new File(appCtx.getFilesDir(), DIR_LOCAL_AUDIO);
+            File artDir = new File(appCtx.getFilesDir(), DIR_LOCAL_ART);
+            if (!audioDir.exists()) //noinspection ResultOfMethodCallIgnored
+                audioDir.mkdirs();
+            if (!artDir.exists()) //noinspection ResultOfMethodCallIgnored
+                artDir.mkdirs();
+
+            ContentResolver resolver = appCtx.getContentResolver();
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < uris.size(); i++) {
+                Uri uri = uris.get(i);
+                try {
+                    String displayName = resolveDisplayName(resolver, uri);
+                    String mimeType = resolver.getType(uri);
+                    String ext = resolveExtension(displayName, mimeType);
+                    String rand = UUID.randomUUID().toString().replace("-", "").substring(0, 6);
+                    String id = "local_" + now + "_" + i + "_" + rand;
+                    File dest = new File(audioDir, id + "." + ext);
+
+                    try (InputStream in = resolver.openInputStream(uri);
+                         FileOutputStream out = new FileOutputStream(dest)) {
+                        if (in == null) continue;
+                        byte[] buf = new byte[16 * 1024];
+                        int len;
+                        while ((len = in.read(buf)) != -1) {
+                            out.write(buf, 0, len);
+                        }
+                        out.flush();
+                    }
+
+                    if (!dest.exists() || dest.length() == 0L) {
+                        //noinspection ResultOfMethodCallIgnored
+                        dest.delete();
+                        continue;
+                    }
+
+                    JSObject meta = extractAudioMetadata(dest, displayName, id, artDir);
+                    meta.put("id", id);
+                    meta.put("filePath", dest.getAbsolutePath());
+                    meta.put("mimeType", safeNonEmpty(mimeType, "audio/mpeg"));
+                    meta.put("size", dest.length());
+                    meta.put("addedAt", now + i);
+                    tracks.put(meta);
+                } catch (Exception ignored) {
+                }
+            }
+
+            JSObject res = new JSObject();
+            res.put("tracks", tracks);
+            res.put("cancelled", false);
+            call.resolve(res);
+        });
+    }
+
+    @PluginMethod
+    public void stageLocalBase64(PluginCall call) {
+        String rawId = call.getString("id", "");
+        String filename = call.getString("filename", "track.mp3");
+        String base64Data = call.getString("base64Data", "");
+        if (rawId == null || rawId.trim().isEmpty() || base64Data == null || base64Data.trim().isEmpty()) {
+            call.reject("Missing id or base64Data");
+            return;
+        }
+        String sanitizedId = rawId.trim().replaceAll("[^a-zA-Z0-9_\\-]", "_");
+        if (sanitizedId.isEmpty()) sanitizedId = "local_" + System.currentTimeMillis();
+        final String id = sanitizedId;
+        final String safeName = safeNonEmpty(filename, id + ".mp3");
+        final Context appCtx = getContext().getApplicationContext();
+
+        localIoExecutor.execute(() -> {
+            try {
+                File audioDir = new File(appCtx.getFilesDir(), DIR_LOCAL_AUDIO);
+                File artDir = new File(appCtx.getFilesDir(), DIR_LOCAL_ART);
+                if (!audioDir.exists()) //noinspection ResultOfMethodCallIgnored
+                    audioDir.mkdirs();
+                if (!artDir.exists()) //noinspection ResultOfMethodCallIgnored
+                    artDir.mkdirs();
+
+                String payload = base64Data.trim();
+                int commaIdx = payload.indexOf(',');
+                String mimeHint = "";
+                if (commaIdx > 0 && payload.startsWith("data:")) {
+                    String header = payload.substring(5, commaIdx);
+                    int semiIdx = header.indexOf(';');
+                    mimeHint = semiIdx > 0 ? header.substring(0, semiIdx) : header;
+                    payload = payload.substring(commaIdx + 1);
+                }
+
+                byte[] bytes = Base64.decode(payload, Base64.DEFAULT);
+                String ext = resolveExtension(safeName, mimeHint);
+                File dest = new File(audioDir, id + "." + ext);
+                try (FileOutputStream out = new FileOutputStream(dest)) {
+                    out.write(bytes);
+                    out.flush();
+                }
+
+                JSObject meta = extractAudioMetadata(dest, safeName, id, artDir);
+                meta.put("id", id);
+                meta.put("filePath", dest.getAbsolutePath());
+                meta.put("mimeType", safeNonEmpty(mimeHint, "audio/mpeg"));
+                meta.put("size", dest.length());
+                call.resolve(meta);
+            } catch (Exception e) {
+                call.reject(toUserFriendlyError(e, "Could not stage local audio"));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void playLocalFile(PluginCall call) {
+        String filePath = call.getString("filePath", "");
+        if (filePath == null || filePath.trim().isEmpty()) {
+            call.reject("Missing filePath");
+            return;
+        }
+        final File audioFile = new File(filePath.trim());
+        if (!audioFile.exists() || !audioFile.isFile()) {
+            call.reject("Local audio file not found");
+            return;
+        }
+        final String title = safeNonEmpty(call.getString("title", ""), cleanFilenameTitle(audioFile.getName()));
+        final String artist = safeNonEmpty(call.getString("artist", ""), "Local Audio");
+        final String artworkPath = call.getString("artworkPath", "");
+        final String trackId = safeNonEmpty(call.getString("trackId", ""), audioFile.getName());
+        final boolean loop = Boolean.TRUE.equals(call.getBoolean("loop", true));
+        final int seq = ++requestSeq;
+
+        requestNotificationsIfNeeded();
+
+        localIoExecutor.execute(() -> {
+            byte[] artBytes = null;
+            String validArtPath = "";
+            if (artworkPath != null && !artworkPath.trim().isEmpty()) {
+                File artFile = new File(artworkPath.trim());
+                if (artFile.exists() && artFile.isFile() && artFile.length() <= 2 * 1024 * 1024) {
+                    artBytes = readFileBytes(artFile);
+                    if (artBytes != null && artBytes.length > 0) {
+                        validArtPath = artFile.getAbsolutePath();
+                    }
+                }
+            }
+            final byte[] finalArtBytes = artBytes;
+            final String finalArtPath = validArtPath;
+
+            ensureMediaController(() -> {
+                if (seq != requestSeq) {
+                    call.resolve(new JSObject().put("cancelled", true));
+                    return;
+                }
+                mainHandler.post(() -> {
+                    if (attachedPlayer == null) {
+                        isBuffering = false;
+                        call.reject("Player unavailable");
+                        return;
+                    }
+                    currentSourceMode = "local";
+                    currentTrackId = trackId;
+                    currentArtworkPath = finalArtPath;
+                    currentVideoId = null;
+                    currentTitle = title;
+                    currentUploader = artist;
+                    currentThumbnailUrl = "";
+                    currentDurationSec = 0L;
+                    currentIsLive = false;
+                    hasActiveTrack = true;
+                    isBuffering = true;
+                    fallbackCandidate = null;
+                    fallbackAttempted = false;
+                    pendingStartAtMs = 0L;
+                    currentMediaId = trackId;
+
+                    MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
+                            .setTitle(title)
+                            .setArtist(artist)
+                            .setAlbumTitle("Focus OS");
+                    if (finalArtBytes != null && finalArtBytes.length > 0) {
+                        metaBuilder.setArtworkData(finalArtBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+                    }
+                    currentMediaMetadata = metaBuilder.build();
+
+                    MediaItem item = new MediaItem.Builder()
+                            .setMediaId(currentMediaId)
+                            .setUri(Uri.fromFile(audioFile))
+                            .setMediaMetadata(currentMediaMetadata)
+                            .build();
+
+                    attachedPlayer.setRepeatMode(loop ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+                    attachedPlayer.setMediaItem(item);
+                    applyVolumeLocked(attachedPlayer);
+                    attachedPlayer.prepare();
+                    attachedPlayer.setPlayWhenReady(true);
+                    startPolling();
+                    emitStateChange(false);
+
+                    call.resolve(new JSObject().put("ok", true));
+                });
+            }, errMsg -> {
+                isBuffering = false;
+                call.reject(errMsg);
+            });
+        });
+    }
+
+    @PluginMethod
+    public void deleteLocalFile(PluginCall call) {
+        String filePath = call.getString("filePath", "");
+        String artworkPath = call.getString("artworkPath", "");
+        Context appCtx = getContext().getApplicationContext();
+        File audioDir = new File(appCtx.getFilesDir(), DIR_LOCAL_AUDIO);
+        File artDir = new File(appCtx.getFilesDir(), DIR_LOCAL_ART);
+
+        boolean deletedAudio = safeDeleteInDir(filePath, audioDir);
+        boolean deletedArtwork = safeDeleteInDir(artworkPath, artDir);
+
+        JSObject res = new JSObject();
+        res.put("deletedAudio", deletedAudio);
+        res.put("deletedArtwork", deletedArtwork);
+        call.resolve(res);
+    }
+
+    private static boolean safeDeleteInDir(@Nullable String path, @NonNull File allowedDir) {
+        if (path == null || path.trim().isEmpty()) return false;
+        try {
+            File target = new File(path.trim()).getCanonicalFile();
+            File base = allowedDir.getCanonicalFile();
+            String basePrefix = base.getPath() + File.separator;
+            if (!target.getPath().startsWith(basePrefix)) return false;
+            return target.exists() && target.delete();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static JSObject extractAudioMetadata(@NonNull File audioFile, @Nullable String fallbackName,
+                                                 @NonNull String id, @NonNull File artDir) {
+        String title = "";
+        String artist = "";
+        double durationSec = 0.0;
+        String artworkPath = "";
+
+        MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+        try {
+            mmr.setDataSource(audioFile.getAbsolutePath());
+            String t = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
+            if (t != null && !t.trim().isEmpty()) title = t.trim();
+
+            String a = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
+            if (a == null || a.trim().isEmpty()) {
+                a = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST);
+            }
+            if (a != null && !a.trim().isEmpty()) artist = a.trim();
+
+            String dStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            if (dStr != null && !dStr.trim().isEmpty()) {
+                try {
+                    long dMs = Long.parseLong(dStr.trim());
+                    if (dMs > 0) durationSec = Math.round(dMs / 100.0) / 10.0;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+
+            byte[] pic = mmr.getEmbeddedPicture();
+            if (pic != null && pic.length > 0) {
+                artworkPath = saveScaledArtwork(pic, new File(artDir, id + ".jpg"));
+            }
+        } catch (Exception ignored) {
+        } finally {
+            try {
+                mmr.release();
+            } catch (Exception ignored) {
+            }
+        }
+
+        if (title.isEmpty()) title = cleanFilenameTitle(fallbackName);
+        if (title.length() > 100) title = title.substring(0, 100).trim();
+        if (artist.isEmpty()) artist = "Local Audio";
+        if (artist.length() > 80) artist = artist.substring(0, 80).trim();
+
+        JSObject meta = new JSObject();
+        meta.put("title", title);
+        meta.put("artist", artist);
+        meta.put("durationSec", durationSec);
+        meta.put("artworkPath", artworkPath);
+        return meta;
+    }
+
+    private static String saveScaledArtwork(@NonNull byte[] raw, @NonNull File outFile) {
+        Bitmap sampled = null;
+        Bitmap scaled = null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(raw, 0, raw.length, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return "";
+
+            int sampleSize = 1;
+            int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+            while ((maxDim / sampleSize) > MAX_ART_PX * 2) {
+                sampleSize *= 2;
+            }
+
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sampleSize;
+            sampled = BitmapFactory.decodeByteArray(raw, 0, raw.length, opts);
+            if (sampled == null) return "";
+
+            int w = sampled.getWidth();
+            int h = sampled.getHeight();
+            Bitmap target = sampled;
+            if (w > MAX_ART_PX || h > MAX_ART_PX) {
+                float scale = Math.min((float) MAX_ART_PX / w, (float) MAX_ART_PX / h);
+                int nw = Math.max(1, Math.round(w * scale));
+                int nh = Math.max(1, Math.round(h * scale));
+                scaled = Bitmap.createScaledBitmap(sampled, nw, nh, true);
+                target = scaled;
+            }
+
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                if (target.compress(Bitmap.CompressFormat.JPEG, 85, fos)) {
+                    fos.flush();
+                    return outFile.getAbsolutePath();
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (scaled != null && scaled != sampled) scaled.recycle();
+            if (sampled != null) sampled.recycle();
+        }
+        return "";
+    }
+
+    @Nullable
+    private static byte[] readFileBytes(@NonNull File file) {
+        try (FileInputStream fis = new FileInputStream(file);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = fis.read(buf)) != -1) {
+                bos.write(buf, 0, n);
+            }
+            return bos.toByteArray();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String resolveDisplayName(@NonNull ContentResolver resolver, @NonNull Uri uri) {
+        Cursor c = null;
+        try {
+            c = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    String name = c.getString(idx);
+                    if (name != null && !name.trim().isEmpty()) return name.trim();
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) c.close();
+        }
+        String last = uri.getLastPathSegment();
+        return safeNonEmpty(last, "Untitled Audio.mp3");
+    }
+
+    private static String resolveExtension(@Nullable String filename, @Nullable String mimeType) {
+        if (filename != null) {
+            int dot = filename.lastIndexOf('.');
+            if (dot >= 0 && dot < filename.length() - 1) {
+                String ext = filename.substring(dot + 1).toLowerCase(Locale.US).replaceAll("[^a-z0-9]", "");
+                if (!ext.isEmpty() && ext.length() <= 6) return ext;
+            }
+        }
+        if (mimeType != null && !mimeType.trim().isEmpty()) {
+            String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType.trim().toLowerCase(Locale.US));
+            if (ext != null && !ext.isEmpty()) return ext.replaceAll("[^a-z0-9]", "");
+        }
+        return "mp3";
+    }
+
+    private static String cleanFilenameTitle(@Nullable String raw) {
+        String name = safeNonEmpty(raw, "Untitled Audio");
+        int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+        if (slash >= 0 && slash < name.length() - 1) name = name.substring(slash + 1);
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) name = name.substring(0, dot);
+        name = name.replace('_', ' ').replaceAll("\\s+", " ").trim();
+        return name.isEmpty() ? "Untitled Audio" : name;
+    }
+
+    private static String safeNonEmpty(@Nullable String val, @NonNull String fallback) {
+        if (val == null) return fallback;
+        String t = val.trim();
+        return t.isEmpty() ? fallback : t;
     }
 }

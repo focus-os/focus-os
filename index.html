@@ -9,7 +9,10 @@
   <title>Focus OS</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=18" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=19" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -118,8 +121,13 @@
             <span class="music-np-genre" id="music-np-genre">Study Audio</span>
             <span class="muted-xs" id="audio-now-playing">Off</span>
           </div>
-          <h1 class="music-np-title" id="music-np-title">Nothing playing</h1>
-          <div class="music-np-sub" id="music-np-sub">Select a track or ambient layer to start</div>
+          <div class="music-np-head" id="music-np-head">
+            <img class="music-np-art hidden" id="music-np-art" alt="" decoding="async" />
+            <div class="music-np-head-text">
+              <h1 class="music-np-title" id="music-np-title">Nothing playing</h1>
+              <div class="music-np-sub" id="music-np-sub">Select a track or ambient layer to start</div>
+            </div>
+          </div>
 
           <div class="music-np-controls">
             <button class="music-ctrl-btn" id="music-btn-prev" aria-label="Previous track">Prev</button>
@@ -769,12 +777,12 @@
     </div>
   </div>
 
-  <script src="./icons.js?v=18"></script>
-  <script src="./db.js?v=18"></script>
-  <script src="./audio.js?v=18"></script>
-  <script src="./stats-day.js?v=18"></script>
-  <script src="./stats-macro.js?v=18"></script>
-  <script src="./stats-extra.js?v=18"></script>
-  <script src="./app.js?v=18"></script>
+  <script src="./icons.js?v=19"></script>
+  <script src="./db.js?v=19"></script>
+  <script src="./audio.js?v=19"></script>
+  <script src="./stats-day.js?v=19"></script>
+  <script src="./stats-macro.js?v=19"></script>
+  <script src="./stats-extra.js?v=19"></script>
+  <script src="./app.js?v=19"></script>
 </body>
 </html>
