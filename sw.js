@@ -1,24 +1,30 @@
-const CACHE_NAME = 'focus-os-v20';
+const CACHE_NAME = 'focus-os-v21';
 const AUDIO_CACHE_NAME = 'focus-os-audio-v1';
 
 // Core app shell only — .opus audio tracks & tracks.json stay out of initial precache
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=20',
-  './icons.js?v=20',
-  './db.js?v=20',
-  './queue.js?v=20',
-  './audio.js?v=20',
-  './stats-day.js?v=20',
-  './stats-macro.js?v=20',
-  './stats-extra.js?v=20',
-  './app.js?v=20',
+  './styles.css?v=21',
+  './icons.js?v=21',
+  './db.js?v=21',
+  './queue.js?v=21',
+  './audio.js?v=21',
+  './stats-day.js?v=21',
+  './stats-macro.js?v=21',
+  './stats-extra.js?v=21',
+  './app.js?v=21',
   './studycon-knight.webp?v=8',
   './studycon-general.webp?v=8',
   './studycon-hamster-white.webp?v=8',
   './studycon-dragon.webp?v=8',
   './studycon-hamster-gold.webp?v=8',
+  './studycon-murim-swordsman.webp?v=21',
+  './studycon-joseon-scholar.webp?v=21',
+  './studycon-greek-philosopher.webp?v=21',
+  './studycon-onmyoji-mystic.webp?v=21',
+  './studycon-med-student.webp?v=21',
+  './studycon-aging-sage.webp?v=21',
   './manifest.json',
   './icon.svg'
 ];

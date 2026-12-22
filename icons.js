@@ -11,12 +11,18 @@ window.FocusIcons = (() => {
   };
 
   const PACKS = [
-    { id: 'knight',        name: 'Knight',         src: './studycon-knight.webp?v=8',        frames: 10 },
-    { id: 'general',       name: 'General',        src: './studycon-general.webp?v=8',       frames: 10 },
-    { id: 'hamster-white', name: 'White Hamster',  src: './studycon-hamster-white.webp?v=8', frames: 10 },
-    { id: 'dragon',        name: 'Blue Dragon',    src: './studycon-dragon.webp?v=8',        frames: 10 },
-    { id: 'hamster-gold',  name: 'Golden Hamster', src: './studycon-hamster-gold.webp?v=8',  frames: 10 },
-    { id: 'line',          name: 'Minimal Line',   src: null,                                frames: 6  }
+    { id: 'knight',            name: 'Knight',            src: './studycon-knight.webp?v=8',             frames: 10 },
+    { id: 'general',           name: 'General',           src: './studycon-general.webp?v=8',            frames: 10 },
+    { id: 'hamster-white',     name: 'White Hamster',     src: './studycon-hamster-white.webp?v=8',      frames: 10 },
+    { id: 'dragon',            name: 'Blue Dragon',       src: './studycon-dragon.webp?v=8',             frames: 10 },
+    { id: 'hamster-gold',      name: 'Golden Hamster',    src: './studycon-hamster-gold.webp?v=8',       frames: 10 },
+    { id: 'murim-swordsman',   name: 'Murim Swordsman',   src: './studycon-murim-swordsman.webp?v=21',   frames: 10 },
+    { id: 'joseon-scholar',    name: 'Joseon Scholar',    src: './studycon-joseon-scholar.webp?v=21',    frames: 10 },
+    { id: 'greek-philosopher', name: 'Greek Philosopher', src: './studycon-greek-philosopher.webp?v=21', frames: 10 },
+    { id: 'onmyoji-mystic',    name: 'Onmyoji Mystic',    src: './studycon-onmyoji-mystic.webp?v=21',    frames: 10 },
+    { id: 'med-student',       name: 'Med Student',       src: './studycon-med-student.webp?v=21',       frames: 10, pixelated: true },
+    { id: 'aging-sage',        name: 'Aging Sage',        src: './studycon-aging-sage.webp?v=21',        frames: 10 },
+    { id: 'line',              name: 'Minimal Line',      src: null,                                     frames: 6  }
   ];
 
   function getPack(packId) {
@@ -107,7 +113,8 @@ window.FocusIcons = (() => {
 
     const clamped = Math.min(pack.frames - 1, Math.max(0, stage));
     const posPct = ((clamped / (pack.frames - 1)) * 100).toFixed(4);
-    return `<div class="studycon-sprite" style="background-image:url('${pack.src}');background-position:${posPct}% 0;" role="img" aria-label="${pack.name} stage ${clamped + 1}"></div>`;
+    const spriteCls = pack.pixelated ? 'studycon-sprite pixelated' : 'studycon-sprite';
+    return `<div class="${spriteCls}" style="background-image:url('${pack.src}');background-position:${posPct}% 0;" role="img" aria-label="${pack.name} stage ${clamped + 1}"></div>`;
   }
 
   return { UI, PACKS, getPack, getStudyTier, renderStudyIcon };

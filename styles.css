@@ -475,11 +475,17 @@ body.monochrome .danger {
 .studycon-sprite {
   width: 100%;
   height: 100%;
+  overflow: hidden;
   background-repeat: no-repeat;
   background-size: 1000% 100%;
   background-color: #000000;
   /* Always retain full illustration color even in Pure Monochrome mode */
   filter: none !important;
+}
+
+.studycon-sprite.pixelated {
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
 }
 
 .tier-caption {
@@ -1871,9 +1877,15 @@ body.monochrome .tt-fill {
 .studycon-picker-grid {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin-top: 2px;
+}
+
+@media (min-width: 640px) {
+  .studycon-picker-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .studycon-option {
@@ -1885,6 +1897,7 @@ body.monochrome .tt-fill {
   border: 1px solid var(--line-subtle);
   border-radius: var(--radius);
   background: #000000;
+  min-width: 0;
   transition: border-color 0.14s ease;
 }
 
@@ -1895,6 +1908,8 @@ body.monochrome .tt-fill {
 .studycon-thumb {
   width: 66px;
   height: 66px;
+  overflow: hidden;
+  flex-shrink: 0;
   color: var(--fg);
   display: flex;
   align-items: center;
@@ -1905,7 +1920,7 @@ body.monochrome .tt-fill {
   font-size: 11px;
   color: var(--fg-muted);
   text-align: center;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .studycon-option.selected .studycon-name {
