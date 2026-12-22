@@ -571,12 +571,22 @@ window.FocusAudio = (() => {
     return null;
   }
 
-  function tsToSeconds(ts) {
-    const parts = String(ts || '').trim().split(':').map((n) => parseInt(n, 10));
-    if (parts.some((n) => Number.isNaN(n) || n < 0)) return null;
-    if (parts.length === 2) return parts[0] * 60 + parts[1];
-    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-    return null;
+  function decodeHtmlEntities(raw) {
+    let s = String(raw || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|tr)>/gi, '\n')
+      .replace(/<[^>]+>/g, '');
+    s = s
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#0*39;/g, "'")
+      .replace(/&#x0*27;/gi, "'")
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    return s;
   }
 
   function cleanChapterTitle(raw) {
@@ -584,41 +594,58 @@ window.FocusAudio = (() => {
     // Strip leading track numbers like "1.", "02)", "3 -", "04:"
     s = s.replace(/^\d{1,3}\s*[\.\)\-:]\s+/, '');
     // Strip wrapping brackets/parens/hyphens/dashes/pipes/bullets
-    s = s.replace(/^[\[\(\{\s\-–—|:•·]+/, '').replace(/[\]\)\}\s\-–—|:•·]+$/, '');
-    // Collapse excess whitespace and repeated separators
+    s = s.replace(/^[\[\(\{\s\-–—|:•·\)\]]+/, '').replace(/[\]\)\}\s\-–—|:•·\(]+$/, '');
+    // Collapse excess whitespace
     s = s.replace(/\s+/g, ' ').trim();
+    if (!s || /^\d+$/.test(s)) return '';
     return s;
   }
 
   // Parses common YouTube timestamp tracklist formats:
+  //   0:05:48 Debussy - Clair de Lune
+  //   1:23:07 Bach - Prelude
   //   [00:15] WYS - Snowman
   //   1. WYS - Snowman (00:15) / 1. WYS – Snowman 00:15
   //   00:15 - WYS - Snowman / 00:15 WYS - Snowman
-  //   1:01:05 Outro
+  // Matches 3-part H:MM:SS strictly BEFORE 2-part MM:SS so hours never split.
   function parseTracklist(text) {
-    const lines = String(text || '').split(/\r?\n/);
-    const tsPattern = /(?:[\[\(]\s*)?(\d{1,2}:\d{2}(?::\d{2})?)(?:\s*[\]\)])?/g;
+    const decoded = decodeHtmlEntities(text);
+    const lines = decoded.split(/\r?\n/);
+    const hmsRe = /(?<![:\d])(\d{1,2}):(\d{2}):(\d{2})(?![:\d])/;
+    const msRe = /(?<![:\d])(\d{1,2}):(\d{2})(?![:\d])/;
     const byTime = new Map();
 
     for (const rawLine of lines) {
       const line = rawLine.trim();
       if (!line) continue;
 
-      const matches = Array.from(line.matchAll(tsPattern));
-      if (matches.length === 0) continue;
+      let timeSec = null;
+      let matchIdx = -1;
+      let matchLen = 0;
 
-      // Prefer timestamp at start or end of line; fallback to first match
-      const startMatch = matches.find((m) => m.index <= 6);
-      const endMatch = matches[matches.length - 1];
-      const chosen = startMatch || endMatch;
-      const timeSec = tsToSeconds(chosen[1]);
-      if (timeSec === null) continue;
+      const hms = hmsRe.exec(line);
+      if (hms) {
+        timeSec = parseInt(hms[1], 10) * 3600 + parseInt(hms[2], 10) * 60 + parseInt(hms[3], 10);
+        matchIdx = hms.index;
+        matchLen = hms[0].length;
+      } else {
+        const ms = msRe.exec(line);
+        if (ms) {
+          timeSec = parseInt(ms[1], 10) * 60 + parseInt(ms[2], 10);
+          matchIdx = ms.index;
+          matchLen = ms[0].length;
+        }
+      }
+      if (timeSec === null || Number.isNaN(timeSec) || timeSec < 0) continue;
 
-      const before = line.slice(0, chosen.index);
-      const after = line.slice(chosen.index + chosen[0].length);
+      let before = line.slice(0, matchIdx);
+      let after = line.slice(matchIdx + matchLen);
+      if (before.endsWith('[') || before.endsWith('(')) before = before.slice(0, -1);
+      if (after.startsWith(']') || after.startsWith(')')) after = after.slice(1);
+
       let title = '';
-      if (startMatch) {
-        title = cleanChapterTitle(after || before);
+      if (matchIdx <= 8) {
+        title = cleanChapterTitle(after.trim() ? after : before);
       } else {
         title = cleanChapterTitle(`${before} ${after}`);
       }
@@ -1570,7 +1597,9 @@ window.FocusAudio = (() => {
       const targetUrl = info.url || (info.videoId ? `https://www.youtube.com/watch?v=${info.videoId}` : '');
       if (!targetUrl) return false;
 
-      const sameNativeLoaded = ytState.active
+      const sameNativeLoaded = !info.forceReload
+        && !ytState.error
+        && ytState.active
         && ytState.nativeEngine
         && info.videoId
         && info.videoId === ytState.videoId

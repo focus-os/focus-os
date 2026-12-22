@@ -1,7 +1,6 @@
 package com.focusos.study;
 
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 
 import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.downloader.Downloader;
@@ -14,13 +13,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.RequestBody;
 import okhttp3.ResponseBody;
 
 public final class OkHttpDownloader extends Downloader {
-    private static final String USER_AGENT =
+    public static final String USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
+    public static final String ACCEPT_LANGUAGE = "en-US,en;q=0.9";
 
     private static volatile OkHttpDownloader instance;
     private static volatile boolean initialized = false;
@@ -37,13 +38,40 @@ public final class OkHttpDownloader extends Downloader {
                 .build();
     }
 
-    public static synchronized void ensureInitialized() {
-        if (initialized) return;
+    public static synchronized OkHttpDownloader getInstance() {
         if (instance == null) {
             instance = new OkHttpDownloader();
         }
-        NewPipe.init(instance);
+        return instance;
+    }
+
+    public static OkHttpClient getSharedClient() {
+        return getInstance().client;
+    }
+
+    public static synchronized void ensureInitialized() {
+        if (initialized) return;
+        NewPipe.init(getInstance());
         initialized = true;
+    }
+
+    private static boolean hasHeaderIgnoreCase(Map<String, List<String>> headers, String name) {
+        if (headers == null) return false;
+        for (String key : headers.keySet()) {
+            if (key != null && key.equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
+
+    private static String findFirstHeaderIgnoreCase(Map<String, List<String>> headers, String name) {
+        if (headers == null) return null;
+        for (Map.Entry<String, List<String>> e : headers.entrySet()) {
+            if (e.getKey() != null && e.getKey().equalsIgnoreCase(name)) {
+                List<String> vals = e.getValue();
+                if (vals != null && !vals.isEmpty()) return vals.get(0);
+            }
+        }
+        return null;
     }
 
     @NonNull
@@ -54,30 +82,43 @@ public final class OkHttpDownloader extends Downloader {
         Map<String, List<String>> headers = request.headers();
         byte[] dataToSend = request.dataToSend();
 
+        String contentTypeHeader = findFirstHeaderIgnoreCase(headers, "Content-Type");
+        MediaType mediaType = contentTypeHeader != null ? MediaType.parse(contentTypeHeader) : null;
+
         RequestBody requestBody = null;
         if (dataToSend != null) {
-            requestBody = RequestBody.create(dataToSend);
+            requestBody = RequestBody.create(dataToSend, mediaType);
         } else if ("POST".equalsIgnoreCase(httpMethod) || "PUT".equalsIgnoreCase(httpMethod)) {
-            requestBody = RequestBody.create(new byte[0]);
+            requestBody = RequestBody.create(new byte[0], mediaType);
         }
 
         okhttp3.Request.Builder builder = new okhttp3.Request.Builder()
                 .method(httpMethod, requestBody)
-                .url(url)
-                .addHeader("User-Agent", USER_AGENT);
+                .url(url);
 
-        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
-            String key = entry.getKey();
-            List<String> values = entry.getValue();
-            if (key == null || values == null || values.isEmpty()) continue;
-            if (values.size() > 1) {
-                builder.removeHeader(key);
-                for (String value : values) {
-                    if (value != null) builder.addHeader(key, value);
+        // Apply browser defaults ONLY if caller did not supply them
+        if (!hasHeaderIgnoreCase(headers, "User-Agent")) {
+            builder.header("User-Agent", USER_AGENT);
+        }
+        if (!hasHeaderIgnoreCase(headers, "Accept-Language")) {
+            builder.header("Accept-Language", ACCEPT_LANGUAGE);
+        }
+
+        // Forward all headers (Content-Type, X-YouTube-*, Origin, etc.) intact
+        if (headers != null) {
+            for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+                String key = entry.getKey();
+                List<String> values = entry.getValue();
+                if (key == null || values == null || values.isEmpty()) continue;
+                if (values.size() > 1) {
+                    builder.removeHeader(key);
+                    for (String value : values) {
+                        if (value != null) builder.addHeader(key, value);
+                    }
+                } else {
+                    String value = values.get(0);
+                    if (value != null) builder.header(key, value);
                 }
-            } else {
-                String value = values.get(0);
-                if (value != null) builder.header(key, value);
             }
         }
 
@@ -96,10 +137,5 @@ public final class OkHttpDownloader extends Downloader {
                     latestUrl
             );
         }
-    }
-
-    @Nullable
-    public static String getDefaultUserAgent() {
-        return USER_AGENT;
     }
 }

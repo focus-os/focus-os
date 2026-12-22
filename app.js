@@ -97,6 +97,91 @@
     return Boolean(videoId && Array.isArray(custom) && custom.length > 0);
   }
 
+  function getFocusNative() {
+    if (!isNativeApp()) return null;
+    const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.FocusNative;
+    return p || null;
+  }
+
+  function handleNativeTimerAction(action) {
+    if (action === 'pause' || action === 'stop') {
+      if (state.running) stopCurrentSession(true, action === 'pause');
+    } else if (action === 'resume') {
+      if (!state.running) startSession(true);
+    }
+  }
+
+  async function reconcilePendingTimerAction() {
+    const fn = getFocusNative();
+    if (!fn || typeof fn.consumePendingTimerAction !== 'function') return;
+    try {
+      const res = await fn.consumePendingTimerAction();
+      if (res && res.action) handleNativeTimerAction(res.action);
+    } catch (_) {}
+  }
+
+  function syncNativeTimerStart(active) {
+    const fn = getFocusNative();
+    if (!fn || !active || typeof fn.startTimer !== 'function') return;
+    const subj = getSubject(active.subjectId);
+    const isPomo = active.mode === 'pomodoro';
+    const triggerAtMillis = isPomo && active.targetMs ? (active.startTime + active.targetMs) : 0;
+    const baseEpochMs = isPomo ? triggerAtMillis : active.startTime;
+    const phaseLabel = isPomo
+      ? (active.pomoPhase === 'break' ? 'Break Complete' : 'Focus Complete')
+      : 'Study Session';
+    fn.startTimer({
+      subject: subj ? subj.name : 'Study Session',
+      modeLabel: isPomo ? (active.pomoPhase === 'break' ? 'Break' : 'Pomodoro') : 'Stopwatch',
+      isPomodoro: isPomo,
+      baseEpochMs,
+      dndEnabled: Boolean(state.settings.autoDnd),
+      chimesEnabled: state.settings.pomoChimes !== false,
+      triggerAtMillis,
+      phaseLabel
+    }).catch(() => {});
+  }
+
+  function syncNativeTimerStop(asPause = false) {
+    const fn = getFocusNative();
+    if (!fn) return;
+    if (asPause && typeof fn.pauseTimer === 'function') {
+      fn.pauseTimer({ frozenText: 'Paused · Session saved' }).catch(() => {});
+    } else if (typeof fn.stopTimer === 'function') {
+      fn.stopTimer().catch(() => {});
+    }
+  }
+
+  async function refreshDndStatusUi() {
+    const dndBtn = $('set-auto-dnd');
+    const dndSub = $('set-auto-dnd-sub');
+    const permRow = $('set-dnd-perm-row');
+    if (!dndBtn || !dndSub || !permRow) return;
+
+    const fn = getFocusNative();
+    if (!fn) {
+      dndBtn.textContent = 'APK only';
+      dndBtn.classList.add('muted');
+      dndSub.textContent = 'Silence notifications while studying (APK only)';
+      permRow.classList.add('hidden');
+      return;
+    }
+
+    let granted = false;
+    try {
+      const st = await fn.getDndStatus();
+      granted = Boolean(st && st.granted);
+    } catch (_) {}
+
+    const on = Boolean(state.settings.autoDnd);
+    dndBtn.textContent = on ? 'On' : 'Off';
+    dndBtn.classList.toggle('muted', !on);
+    dndSub.textContent = granted
+      ? 'Silence notifications while timer runs (auto-restores on stop)'
+      : 'Requires Android Do Not Disturb access';
+    permRow.classList.toggle('hidden', !(on && !granted));
+  }
+
   function initNativeShell() {
     if (!isNativeApp()) return;
     const plugins = (window.Capacitor && window.Capacitor.Plugins) || {};
@@ -119,7 +204,19 @@
       } catch (_) {}
     }
 
+    if (plugins.FocusNative && typeof plugins.FocusNative.addListener === 'function') {
+      plugins.FocusNative.addListener('timerAction', (ev) => {
+        if (ev && ev.action) handleNativeTimerAction(ev.action);
+      });
+    }
+
     if (plugins.App && typeof plugins.App.addListener === 'function') {
+      plugins.App.addListener('appStateChange', (ev) => {
+        if (ev && ev.isActive) {
+          reconcilePendingTimerAction();
+          refreshDndStatusUi();
+        }
+      });
       plugins.App.addListener('backButton', () => {
         const openModals = document.querySelectorAll('.modal-backdrop:not(.hidden)');
         if (openModals.length > 0) {
@@ -247,6 +344,7 @@
       } catch (_) {}
     }
 
+    await reconcilePendingTimerAction();
     initIconsAndControls();
     bindEvents();
     applyTheme();
@@ -1067,6 +1165,7 @@
   }
 
   function playSoftChime() {
+    if (state.settings.pomoChimes === false) return;
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
       const osc = ctx.createOscillator();
@@ -1085,7 +1184,7 @@
   async function handlePomodoroComplete() {
     playSoftChime();
     const finished = state.running;
-    await stopCurrentSession(false);
+    await stopCurrentSession(false, false);
 
     if (finished.pomoPhase === 'work') {
       state.pomoPhase = 'break';
@@ -1127,11 +1226,12 @@
     };
     localStorage.setItem(ACTIVE_TIMER_KEY, JSON.stringify(state.running));
 
+    syncNativeTimerStart(state.running);
     if (state.settings.keepAwake) setWakeLock(true);
     renderTimerStatic();
   }
 
-  async function stopCurrentSession(updateLastEnd = true) {
+  async function stopCurrentSession(updateLastEnd = true, asPause = false) {
     if (!state.running) return;
     const now = Date.now();
     const active = state.running;
@@ -1139,6 +1239,7 @@
 
     state.running = null;
     localStorage.removeItem(ACTIVE_TIMER_KEY);
+    syncNativeTimerStop(asPause);
 
     if (durationMs >= 2000) {
       if (active.pomoPhase === 'break') {
@@ -1562,12 +1663,49 @@
     if (!window.FocusAudio) return;
     const st = FocusAudio.getState();
 
-    // If a YouTube stream is active and we have a Stream Playlist, skip inside it via loadVideoById
+    // Unified chapter-aware PREV / NEXT for streams (used by Now Playing header AND lockscreen/MediaSession)
     if (st.primarySource === 'stream') {
+      const vid = st.stream && st.stream.videoId;
+      const chapters = getEffectiveStreamChapters(vid);
+      const curSec = Number(st.stream && st.stream.currentTime) || 0;
       const pl = getActiveStreamPlaylist();
-      if (pl && Array.isArray(pl.items) && pl.items.length > 0) {
-        const idx = pl.items.findIndex((it) => it.videoId === st.stream.videoId);
-        const next = pl.items[(idx + delta + pl.items.length) % pl.items.length];
+      const hasPl = Boolean(pl && Array.isArray(pl.items) && pl.items.length > 0);
+      const plIdx = hasPl ? pl.items.findIndex((it) => it.videoId === vid) : -1;
+
+      if (chapters.length > 0) {
+        const idx = getActiveChapterIndex(chapters, curSec);
+        if (delta > 0) {
+          if (idx < chapters.length - 1) {
+            FocusAudio.seekStream(chapters[idx + 1].timeSec, st.isPlaying);
+            return;
+          }
+          if (hasPl && plIdx >= 0 && plIdx < pl.items.length - 1) {
+            await startStreamFromItem(pl.items[plIdx + 1]);
+          }
+          return;
+        }
+        // delta < 0 (PREV)
+        if (curSec - chapters[idx].timeSec > 4) {
+          FocusAudio.seekStream(chapters[idx].timeSec, st.isPlaying);
+          return;
+        }
+        if (idx > 0) {
+          FocusAudio.seekStream(chapters[idx - 1].timeSec, st.isPlaying);
+          return;
+        }
+        if (hasPl && plIdx > 0) {
+          await startStreamFromItem(pl.items[plIdx - 1]);
+          return;
+        }
+        FocusAudio.seekStream(0, st.isPlaying);
+        return;
+      }
+
+      // No chapters -> step through active Stream Playlist (if any)
+      if (hasPl) {
+        const nextIdx = (plIdx >= 0 ? plIdx : 0) + delta;
+        const wrapped = (nextIdx + pl.items.length) % pl.items.length;
+        const next = pl.items[wrapped];
         if (next) await startStreamFromItem(next);
       }
       return;
@@ -1624,7 +1762,7 @@
     if (!Array.isArray(chapters) || chapters.length === 0) return -1;
     let activeIdx = 0;
     for (let i = 0; i < chapters.length; i++) {
-      if (currentTime >= chapters[i].timeSec) activeIdx = i;
+      if (chapters[i].timeSec <= currentTime + 0.5) activeIdx = i;
       else break;
     }
     return activeIdx;
@@ -1665,7 +1803,7 @@
       isLive: p.isLive
     });
 
-    // Live-highlight active chapter without re-rendering list
+    // Live-highlight active chapter & update Now Playing chapter subtitle without re-rendering list
     const st = FocusAudio.getState();
     const vid = st.stream && st.stream.videoId;
     const chapters = getEffectiveStreamChapters(vid);
@@ -1674,6 +1812,10 @@
       document.querySelectorAll('#stream-chapters-list .stream-chapter-row').forEach((row, idx) => {
         row.classList.toggle('active', idx === activeIdx);
       });
+      const subEl = $('music-np-sub');
+      if (subEl && st.stream && st.stream.active && activeIdx >= 0 && chapters[activeIdx]) {
+        subEl.textContent = `${chapters[activeIdx].title} · ${st.stream.title || 'Stream'}`;
+      }
     }
   }
 
@@ -1687,10 +1829,11 @@
 
   function renderStreamPanel() {
     const st = FocusAudio.getState();
+    const errorBox = $('audio-stream-error-box');
     const errorEl = $('audio-stream-error');
     const errText = state.streamError || (st.stream && st.stream.error) || '';
-    errorEl.textContent = errText;
-    errorEl.classList.toggle('hidden', !errText);
+    if (errorEl) errorEl.textContent = errText;
+    if (errorBox) errorBox.classList.toggle('hidden', !errText);
 
     const urlInput = $('audio-stream-url');
     if (document.activeElement !== urlInput && !urlInput.value && state.settings.lastStreamUrl) {
@@ -1958,8 +2101,10 @@
     const localTracks = FocusAudio.localTracks || [];
 
     // Now Playing Header
-    if (st.error) {
-      $('audio-now-playing').textContent = st.error;
+    if (st.stream && st.stream.error) {
+      $('audio-now-playing').textContent = 'Stream error';
+    } else if (st.error) {
+      $('audio-now-playing').textContent = st.error.length > 26 ? 'Audio error' : st.error;
     } else if (st.anyRendering) {
       $('audio-now-playing').textContent = 'Loading...';
     } else if (!st.isPlaying && st.anyActive) {
@@ -1976,11 +2121,17 @@
       const srcLabel = activeStream.nativeEngine ? 'Native Audio · Ad-Free' : 'YouTube Stream';
       $('music-np-genre').textContent = `${srcLabel}${ambSuffix}`;
       $('music-np-title').textContent = activeStream.title || 'YouTube Stream';
-      $('music-np-sub').textContent = activeStream.loading
-        ? (activeStream.nativeEngine ? 'Extracting ad-free audio stream...' : 'Connecting to YouTube player...')
-        : (activeStream.nativeEngine
-          ? `${activeStream.uploader || 'YouTube'}${activeStream.isLive ? ' · Live' : ' · Lockscreen & background active'}`
-          : (activeStream.isLive ? 'Live stream · Independent ambient layers active' : 'YouTube stream · Scrub or jump chapters in Stream tab'));
+      const streamChapters = getEffectiveStreamChapters(activeStream.videoId);
+      const curChIdx = streamChapters.length > 0 ? getActiveChapterIndex(streamChapters, activeStream.currentTime || 0) : -1;
+      if (activeStream.loading) {
+        $('music-np-sub').textContent = activeStream.nativeEngine ? 'Extracting ad-free audio stream...' : 'Connecting to YouTube player...';
+      } else if (curChIdx >= 0 && streamChapters[curChIdx]) {
+        $('music-np-sub').textContent = `${streamChapters[curChIdx].title} · ${activeStream.title || 'Stream'}`;
+      } else if (activeStream.nativeEngine) {
+        $('music-np-sub').textContent = `${activeStream.uploader || 'YouTube'}${activeStream.isLive ? ' · Live' : ' · Lockscreen & background active'}`;
+      } else {
+        $('music-np-sub').textContent = activeStream.isLive ? 'Live stream · Independent ambient layers active' : 'YouTube stream · Scrub or jump chapters in Stream tab';
+      }
     } else if (primaryTrk) {
       const genreName = primaryTrk.local ? 'Local' : (FocusAudio.getGenre(primaryTrk.genre)?.name || 'Study Audio');
       const ambSuffix = (mTrk && ambTrks.length > 0)
@@ -2310,14 +2461,39 @@
     const blob = new Blob([jsonStr], { type: 'application/json' });
 
     let shared = false;
-    try {
-      const file = new File([blob], filename, { type: 'application/json' });
-      if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
-        await navigator.share({ files: [file], title: 'Focus OS Backup' });
+    const fn = getFocusNative();
+    if (fn && typeof fn.saveOrShareFile === 'function') {
+      try {
+        const base64Data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const s = String(reader.result || '');
+            const idx = s.indexOf(',');
+            resolve(idx >= 0 ? s.slice(idx + 1) : s);
+          };
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
+        await fn.saveOrShareFile({
+          filename,
+          mimeType: 'application/json',
+          base64Data,
+          mode: 'share'
+        });
         shared = true;
+      } catch (_) {}
+    }
+
+    if (!shared) {
+      try {
+        const file = new File([blob], filename, { type: 'application/json' });
+        if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+          await navigator.share({ files: [file], title: 'Focus OS Backup' });
+          shared = true;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') shared = true;
       }
-    } catch (err) {
-      if (err && err.name === 'AbortError') shared = true;
     }
 
     if (!shared) {
@@ -2368,6 +2544,13 @@
     $('set-pomo-work').value = state.settings.pomoWorkMin;
     $('set-pomo-break').value = state.settings.pomoBreakMin;
     $('set-break-min').value = state.settings.breakMinSec;
+    const chimeBtn = $('set-pomo-chimes');
+    if (chimeBtn) {
+      const chimesOn = state.settings.pomoChimes !== false;
+      chimeBtn.textContent = chimesOn ? 'On' : 'Off';
+      chimeBtn.classList.toggle('muted', !chimesOn);
+    }
+    refreshDndStatusUi();
     $('set-storage-status').textContent = fmtBackupAge(state.settings.lastBackupAt);
 
     $('set-subjects-list').innerHTML = state.subjects.map((s) => `
@@ -3038,6 +3221,27 @@
         loadStreamUrl($('audio-stream-url').value);
       }
     });
+    const streamRetryBtn = $('audio-stream-retry');
+    if (streamRetryBtn) {
+      streamRetryBtn.addEventListener('click', async () => {
+        if (!window.FocusAudio) return;
+        state.streamError = '';
+        const rawUrl = ($('audio-stream-url') && $('audio-stream-url').value) || (state.activeStream && state.activeStream.url) || '';
+        const parsed = FocusAudio.parseStreamUrl(rawUrl);
+        const target = state.activeStream && state.activeStream.url
+          ? { ...state.activeStream, forceReload: true }
+          : (parsed ? { ...parsed, forceReload: true } : null);
+        if (!target) {
+          state.streamError = 'Enter a valid YouTube or YouTube Music URL.';
+          renderStreamPanel();
+          return;
+        }
+        await FocusAudio.loadStream(target);
+        updateSoundLabel();
+        renderMusicView();
+        syncYtHostPosition();
+      });
+    }
 
     // Inbuilt seek slider: pause live auto-updates while dragging, seek on release
     const seekSlider = $('stream-seek-slider');
@@ -3168,6 +3372,19 @@
 
     // Chapters modal
     $('ch-textarea').addEventListener('input', updateChaptersPreview);
+    const chFileInput = $('ch-file-input');
+    if (chFileInput) {
+      chFileInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          $('ch-textarea').value = text || '';
+          updateChaptersPreview();
+        } catch (_) {}
+        e.target.value = '';
+      });
+    }
     $('ch-btn-clear').addEventListener('click', () => {
       $('ch-textarea').value = '';
       updateChaptersPreview();
@@ -3550,6 +3767,37 @@
     bindNum('set-pomo-work', 'pomoWorkMin', 1, 180);
     bindNum('set-pomo-break', 'pomoBreakMin', 1, 60);
     bindNum('set-break-min', 'breakMinSec', 5, 3600);
+
+    const setChimesBtn = $('set-pomo-chimes');
+    if (setChimesBtn) {
+      setChimesBtn.addEventListener('click', async () => {
+        state.settings.pomoChimes = state.settings.pomoChimes === false;
+        await FocusDB.saveSettings(state.settings);
+        renderSettings();
+      });
+    }
+    const setDndBtn = $('set-auto-dnd');
+    if (setDndBtn) {
+      setDndBtn.addEventListener('click', async () => {
+        const fn = getFocusNative();
+        if (!fn) return;
+        state.settings.autoDnd = !state.settings.autoDnd;
+        await FocusDB.saveSettings(state.settings);
+        if (!state.settings.autoDnd && typeof fn.setDndEnabled === 'function') {
+          fn.setDndEnabled({ enabled: false }).catch(() => {});
+        }
+        await refreshDndStatusUi();
+      });
+    }
+    const openDndBtn = $('btn-open-dnd-settings');
+    if (openDndBtn) {
+      openDndBtn.addEventListener('click', () => {
+        const fn = getFocusNative();
+        if (fn && typeof fn.openDndSettings === 'function') {
+          fn.openDndSettings().catch(() => {});
+        }
+      });
+    }
 
     $('btn-add-subject').addEventListener('click', () => openSubjectEdit(null));
     $('set-subjects-list').addEventListener('click', (e) => {

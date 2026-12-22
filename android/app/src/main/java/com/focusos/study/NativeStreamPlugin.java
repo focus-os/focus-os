@@ -9,9 +9,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Html;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.media3.common.MediaItem;
@@ -19,6 +21,8 @@ import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.session.MediaController;
 import androidx.media3.session.SessionToken;
 
@@ -35,6 +39,7 @@ import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.AudioTrackType;
+import org.schabi.newpipe.extractor.stream.DeliveryMethod;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamSegment;
 import org.schabi.newpipe.extractor.stream.StreamType;
@@ -51,17 +56,17 @@ import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+@OptIn(markerClass = UnstableApi.class)
 @CapacitorPlugin(name = "NativeStream")
 public class NativeStreamPlugin extends Plugin {
     private static final int REQ_POST_NOTIFICATIONS = 1042;
     private static final long POLL_INTERVAL_MS = 500L;
 
-    private static final Pattern TS_START_PATTERN = Pattern.compile(
-            "^\\s*(?:\\d{1,3}[.)]\\s*)?[\\[\\(]?((?:\\d{1,2}:)?\\d{1,2}:\\d{2})[\\]\\)]?\\s*[-–—|:.]*\\s*(.+?)\\s*$"
-    );
-    private static final Pattern TS_END_PATTERN = Pattern.compile(
-            "^\\s*(?:\\d{1,3}[.)]\\s*)?(.+?)\\s*[-–—|]*\\s*[\\[\\(]?((?:\\d{1,2}:)?\\d{1,2}:\\d{2})[\\]\\)]?\\s*$"
-    );
+    // Strictly match 3-part H:MM:SS BEFORE 2-part MM:SS so "0:05:48 Debussy" never splits into "0:05" + "48"
+    private static final Pattern TS_HMS_PATTERN = Pattern.compile("(?<![:\\d])(\\d{1,2}):(\\d{2}):(\\d{2})(?![:\\d])");
+    private static final Pattern TS_MS_PATTERN = Pattern.compile("(?<![:\\d])(\\d{1,2}):(\\d{2})(?![:\\d])");
+    private static final Pattern URL_SCRUB_PATTERN = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BARE_DIGITS_PATTERN = Pattern.compile("^\\d+$");
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -83,6 +88,13 @@ public class NativeStreamPlugin extends Plugin {
     private volatile boolean isBuffering = false;
     private volatile boolean hasActiveTrack = false;
 
+    // At most 1 secondary URL from the SAME already-fetched StreamInfo (strictly ZERO extra extractions)
+    private volatile ResolvedMedia fallbackCandidate = null;
+    private volatile boolean fallbackAttempted = false;
+    private volatile MediaMetadata currentMediaMetadata = null;
+    private volatile String currentMediaId = "";
+    private volatile long pendingStartAtMs = 0L;
+
     private final Runnable pollRunnable = new Runnable() {
         @Override
         public void run() {
@@ -93,6 +105,75 @@ public class NativeStreamPlugin extends Plugin {
             }
         }
     };
+
+    private static boolean isHttpBlockedError(@NonNull Throwable error) {
+        Throwable cur = error;
+        int depth = 0;
+        while (cur != null && depth++ < 8) {
+            if (cur instanceof HttpDataSource.InvalidResponseCodeException) {
+                int code = ((HttpDataSource.InvalidResponseCodeException) cur).responseCode;
+                if (code == 403 || code == 410) return true;
+            }
+            String m = cur.getMessage();
+            if (m != null && (m.contains("403") || m.contains("410"))) return true;
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    private static int findHttpStatusCode(@NonNull Throwable error) {
+        Throwable cur = error;
+        int depth = 0;
+        while (cur != null && depth++ < 8) {
+            if (cur instanceof HttpDataSource.InvalidResponseCodeException) {
+                return ((HttpDataSource.InvalidResponseCodeException) cur).responseCode;
+            }
+            cur = cur.getCause();
+        }
+        return -1;
+    }
+
+    private static String toUserFriendlyError(@Nullable Throwable error, @Nullable String fallback) {
+        String raw = "";
+        if (error != null) {
+            StringBuilder sb = new StringBuilder();
+            Throwable cur = error;
+            int depth = 0;
+            while (cur != null && depth++ < 6) {
+                if (cur.getMessage() != null && !cur.getMessage().isEmpty()) {
+                    if (sb.length() > 0) sb.append(" | ");
+                    sb.append(cur.getMessage());
+                }
+                cur = cur.getCause();
+            }
+            raw = sb.toString();
+        } else if (fallback != null) {
+            raw = fallback;
+        }
+
+        String lower = raw.toLowerCase(Locale.US);
+        int code = error != null ? findHttpStatusCode(error) : -1;
+        if (code == 403 || code == 410 || lower.contains("response code: 403") || lower.contains("response code: 410")
+                || lower.contains("http 403") || lower.contains("http 410")) {
+            return "Playback blocked (HTTP " + (code == 410 ? "410" : "403") + ") — turn off VPN/WARP and tap Retry";
+        }
+        if (lower.contains("got html document") || lower.contains("expected json")
+                || lower.contains("recaptcha") || lower.contains("sign in to confirm")) {
+            return "YouTube blocked this IP (turn off VPN/1.1.1.1 WARP and tap Retry)";
+        }
+        if (lower.contains("unable to resolve host") || lower.contains("failed to connect") || lower.contains("timeout")) {
+            return "Network error — check connection and tap Retry";
+        }
+
+        String cleaned = URL_SCRUB_PATTERN.matcher(raw).replaceAll("").replaceAll("\\s+", " ").trim();
+        if (cleaned.isEmpty() || cleaned.equalsIgnoreCase("source error")) {
+            return "Could not play audio stream — tap Retry";
+        }
+        if (cleaned.length() > 110) {
+            cleaned = cleaned.substring(0, 107).trim() + "...";
+        }
+        return cleaned;
+    }
 
     private final Player.Listener playerListener = new Player.Listener() {
         @Override
@@ -136,10 +217,38 @@ public class NativeStreamPlugin extends Plugin {
 
         @Override
         public void onPlayerError(@NonNull PlaybackException error) {
+            // Try at most 1 secondary URL from the SAME already-fetched StreamInfo on HTTP 403/410
+            if (hasActiveTrack && !fallbackAttempted && fallbackCandidate != null && isHttpBlockedError(error) && attachedPlayer != null) {
+                fallbackAttempted = true;
+                ResolvedMedia secondary = fallbackCandidate;
+                fallbackCandidate = null;
+                mainHandler.post(() -> {
+                    if (!hasActiveTrack || attachedPlayer == null) return;
+                    isBuffering = true;
+                    MediaItem.Builder itemBuilder = new MediaItem.Builder()
+                            .setMediaId(currentMediaId)
+                            .setUri(secondary.url);
+                    if (currentMediaMetadata != null) itemBuilder.setMediaMetadata(currentMediaMetadata);
+                    if (secondary.mimeType != null && !secondary.mimeType.isEmpty()) {
+                        itemBuilder.setMimeType(secondary.mimeType);
+                    }
+                    attachedPlayer.setMediaItem(itemBuilder.build());
+                    applyVolumeLocked(attachedPlayer);
+                    if (!currentIsLive && pendingStartAtMs > 0L) {
+                        attachedPlayer.seekTo(pendingStartAtMs);
+                    }
+                    attachedPlayer.prepare();
+                    attachedPlayer.setPlayWhenReady(true);
+                    startPolling();
+                    emitStateChange(false);
+                });
+                return;
+            }
+
             isBuffering = false;
             stopPolling();
             JSObject payload = new JSObject();
-            payload.put("message", error.getMessage() != null ? error.getMessage() : "Playback error");
+            payload.put("message", toUserFriendlyError(error, "Playback error"));
             payload.put("videoId", currentVideoId != null ? currentVideoId : "");
             notifyListeners("error", payload);
             emitStateChange(false);
@@ -203,10 +312,10 @@ public class NativeStreamPlugin extends Plugin {
                             attachPlayerListener(mc);
                             onReady.run();
                         } else {
-                            onError.accept("MediaController disconnected");
+                            onError.accept("Audio service disconnected");
                         }
                     } catch (Exception e) {
-                        onError.accept(e.getMessage() != null ? e.getMessage() : "Could not connect to audio service");
+                        onError.accept(toUserFriendlyError(e, "Could not connect to audio service"));
                     }
                 }, ContextCompat.getMainExecutor(getContext()));
                 return;
@@ -223,7 +332,7 @@ public class NativeStreamPlugin extends Plugin {
                     onReady.run();
                 } catch (Exception e) {
                     controllerFuture = null;
-                    onError.accept(e.getMessage() != null ? e.getMessage() : "Could not start audio service");
+                    onError.accept(toUserFriendlyError(e, "Could not start audio service"));
                 }
             }, MoreExecutors.directExecutor());
         });
@@ -310,7 +419,6 @@ public class NativeStreamPlugin extends Plugin {
             }
             int w = img.getWidth();
             int bw = best.getWidth();
-            // Prefer a balanced thumbnail around 320-720px wide
             if (w >= 320 && w <= 720 && (bw < 320 || bw > 720 || w > bw)) {
                 best = img;
             } else if ((bw < 320 || bw <= 0) && w > bw) {
@@ -320,28 +428,35 @@ public class NativeStreamPlugin extends Plugin {
         return best != null ? best.getUrl() : "";
     }
 
-    private static class ResolvedMedia {
-        String url;
-        String mimeType;
+    private static final class ResolvedMedia {
+        final String url;
+        final String mimeType;
+
+        ResolvedMedia(String url, String mimeType) {
+            this.url = url;
+            this.mimeType = mimeType;
+        }
     }
 
-    @Nullable
-    private static ResolvedMedia selectPlayableStream(StreamInfo info, boolean isLive) {
-        ResolvedMedia out = new ResolvedMedia();
+    private static void addUniqueCandidate(List<ResolvedMedia> out, @Nullable String url, @Nullable String mime) {
+        if (url == null || url.isEmpty()) return;
+        for (ResolvedMedia existing : out) {
+            if (existing.url.equals(url)) return;
+        }
+        out.add(new ResolvedMedia(url, mime));
+    }
+
+    /**
+     * Ordered candidate URLs from a single already-fetched StreamInfo:
+     *  - Live: HLS first, then DASH.
+     *  - VOD: progressive audio-only (M4A/AAC ~128–160 kbps first, then Opus/WebM), then HLS, then DASH, then muxed video.
+     */
+    private static List<ResolvedMedia> selectPlayableCandidates(StreamInfo info, boolean isLive) {
+        List<ResolvedMedia> out = new ArrayList<>();
         if (isLive) {
-            String hls = info.getHlsUrl();
-            if (hls != null && !hls.isEmpty()) {
-                out.url = hls;
-                out.mimeType = MimeTypes.APPLICATION_M3U8;
-                return out;
-            }
-            String dash = info.getDashMpdUrl();
-            if (dash != null && !dash.isEmpty()) {
-                out.url = dash;
-                out.mimeType = MimeTypes.APPLICATION_MPD;
-                return out;
-            }
-            return null;
+            addUniqueCandidate(out, info.getHlsUrl(), MimeTypes.APPLICATION_M3U8);
+            addUniqueCandidate(out, info.getDashMpdUrl(), MimeTypes.APPLICATION_MPD);
+            return out;
         }
 
         List<AudioStream> audioStreams = info.getAudioStreams();
@@ -352,63 +467,68 @@ public class NativeStreamPlugin extends Plugin {
                     usable.add(s);
                 }
             }
-            if (!usable.isEmpty()) {
-                usable.sort(Comparator.comparingInt((AudioStream s) -> {
-                    int score = 0;
-                    // Prefer original audio track when multi-track dubbing exists
-                    if (s.getAudioTrackType() == AudioTrackType.ORIGINAL) score += 2000;
-                    String mime = s.getFormat() != null && s.getFormat().getMimeType() != null
-                            ? s.getFormat().getMimeType().toLowerCase(Locale.US)
-                            : "";
-                    if (mime.contains("mp4") || mime.contains("m4a") || mime.contains("aac")) score += 400;
-                    else if (mime.contains("webm") || mime.contains("opus")) score += 350;
-                    int kbps = s.getAverageBitrate();
-                    if (kbps > 0) score += Math.min(320, kbps);
-                    return score;
-                }).reversed());
-                AudioStream best = usable.get(0);
-                out.url = best.getContent();
-                if (best.getFormat() != null && best.getFormat().getMimeType() != null) {
-                    out.mimeType = best.getFormat().getMimeType();
+            usable.sort(Comparator.comparingInt((AudioStream s) -> {
+                int score = 0;
+                if (s.getAudioTrackType() == AudioTrackType.ORIGINAL) score += 2000;
+                if (s.getDeliveryMethod() == DeliveryMethod.PROGRESSIVE_HTTP) score += 800;
+                String mime = s.getFormat() != null && s.getFormat().getMimeType() != null
+                        ? s.getFormat().getMimeType().toLowerCase(Locale.US)
+                        : "";
+                int kbps = s.getAverageBitrate();
+                if (mime.contains("mp4") || mime.contains("m4a") || mime.contains("aac")) {
+                    score += 400;
+                    if (kbps >= 112 && kbps <= 176) score += 120;
+                } else if (mime.contains("webm") || mime.contains("opus")) {
+                    score += 320;
                 }
-                return out;
+                if (kbps > 0) score += Math.min(200, kbps);
+                return score;
+            }).reversed());
+            for (AudioStream s : usable) {
+                String mime = s.getFormat() != null ? s.getFormat().getMimeType() : null;
+                addUniqueCandidate(out, s.getContent(), mime);
             }
         }
 
-        // Fallback to muxed video stream if audio-only list is empty
+        addUniqueCandidate(out, info.getHlsUrl(), MimeTypes.APPLICATION_M3U8);
+        addUniqueCandidate(out, info.getDashMpdUrl(), MimeTypes.APPLICATION_MPD);
+
         List<VideoStream> videoStreams = info.getVideoStreams();
         if (videoStreams != null) {
             for (VideoStream v : videoStreams) {
                 if (v != null && v.getContent() != null && !v.getContent().isEmpty()) {
-                    out.url = v.getContent();
-                    if (v.getFormat() != null && v.getFormat().getMimeType() != null) {
-                        out.mimeType = v.getFormat().getMimeType();
-                    }
-                    return out;
+                    String mime = v.getFormat() != null ? v.getFormat().getMimeType() : null;
+                    addUniqueCandidate(out, v.getContent(), mime);
                 }
             }
         }
-        return null;
+        return out;
     }
 
-    private static long parseTimestampSec(String ts) {
-        if (ts == null) return -1L;
-        String[] parts = ts.trim().split(":");
-        if (parts.length == 2) {
-            return Long.parseLong(parts[0]) * 60L + Long.parseLong(parts[1]);
+    private static String decodeDescriptionHtml(@NonNull String raw) {
+        String pre = raw.replaceAll("(?i)<br\\s*/?>", "\n")
+                .replaceAll("(?i)</(p|div|li|tr)>", "\n");
+        String decoded;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            decoded = Html.fromHtml(pre, Html.FROM_HTML_MODE_LEGACY).toString();
+        } else {
+            //noinspection deprecation
+            decoded = Html.fromHtml(pre).toString();
         }
-        if (parts.length == 3) {
-            return Long.parseLong(parts[0]) * 3600L + Long.parseLong(parts[1]) * 60L + Long.parseLong(parts[2]);
-        }
-        return -1L;
+        return decoded
+                .replace('\u00A0', ' ')
+                .replaceAll("(?i)<[^>]+>", "");
     }
 
-    private static String cleanChapterTitle(String raw) {
+    private static String cleanChapterTitle(@Nullable String raw) {
         if (raw == null) return "";
-        String t = raw.replaceAll("^[\\s\\-–—|:.)\\]]+", "")
-                .replaceAll("[\\s\\-–—|:(]+$", "")
+        String t = raw.trim();
+        t = t.replaceAll("^\\d{1,3}\\s*[.):\\-]\\s+", "");
+        t = t.replaceAll("^[\\[\\(\\{\\s\\-–—|:•·.)\\]]+", "")
+                .replaceAll("[\\]\\)\\}\\s\\-–—|:•·.(]+$", "")
                 .replaceAll("\\s+", " ")
                 .trim();
+        if (t.isEmpty() || BARE_DIGITS_PATTERN.matcher(t).matches()) return "";
         return t.length() > 100 ? t.substring(0, 100).trim() : t;
     }
 
@@ -417,6 +537,7 @@ public class NativeStreamPlugin extends Plugin {
         JSArray arr = new JSArray();
         Map<Long, String> byTime = new LinkedHashMap<>();
 
+        // 1. Always check official StreamSegments first
         if (segments != null && !segments.isEmpty()) {
             for (StreamSegment seg : segments) {
                 if (seg == null) continue;
@@ -428,26 +549,47 @@ public class NativeStreamPlugin extends Plugin {
             }
         }
 
+        // 2. Fallback: parse description timestamps (H:MM:SS strictly BEFORE MM:SS)
         if (byTime.isEmpty() && info.getDescription() != null && info.getDescription().content() != null) {
-            String desc = info.getDescription().content().replaceAll("<[^>]+>", "\n");
+            String desc = decodeDescriptionHtml(info.getDescription().content());
             String[] lines = desc.split("\\r?\\n");
             for (String line : lines) {
                 String trimmed = line.trim();
-                if (trimmed.isEmpty() || trimmed.length() > 160) continue;
-                Matcher mStart = TS_START_PATTERN.matcher(trimmed);
+                if (trimmed.isEmpty() || trimmed.length() > 180) continue;
+
                 long sec = -1L;
-                String title = "";
-                if (mStart.matches()) {
-                    sec = parseTimestampSec(mStart.group(1));
-                    title = cleanChapterTitle(mStart.group(2));
+                int mStart = -1;
+                int mEnd = -1;
+
+                Matcher hms = TS_HMS_PATTERN.matcher(trimmed);
+                if (hms.find()) {
+                    sec = Long.parseLong(hms.group(1)) * 3600L
+                            + Long.parseLong(hms.group(2)) * 60L
+                            + Long.parseLong(hms.group(3));
+                    mStart = hms.start();
+                    mEnd = hms.end();
                 } else {
-                    Matcher mEnd = TS_END_PATTERN.matcher(trimmed);
-                    if (mEnd.matches()) {
-                        sec = parseTimestampSec(mEnd.group(2));
-                        title = cleanChapterTitle(mEnd.group(1));
+                    Matcher ms = TS_MS_PATTERN.matcher(trimmed);
+                    if (ms.find()) {
+                        sec = Long.parseLong(ms.group(1)) * 60L
+                                + Long.parseLong(ms.group(2));
+                        mStart = ms.start();
+                        mEnd = ms.end();
                     }
                 }
-                if (sec >= 0 && !title.isEmpty() && !byTime.containsKey(sec)) {
+                if (sec < 0) continue;
+
+                String before = trimmed.substring(0, mStart);
+                String after = trimmed.substring(mEnd);
+                // Strip wrapping brackets right around the matched timestamp
+                if (before.endsWith("[") || before.endsWith("(")) before = before.substring(0, before.length() - 1);
+                if (after.startsWith("]") || after.startsWith(")")) after = after.substring(1);
+
+                String title = mStart <= 8
+                        ? cleanChapterTitle(!after.trim().isEmpty() ? after : before)
+                        : cleanChapterTitle((before + " " + after).trim());
+
+                if (!title.isEmpty() && !byTime.containsKey(sec)) {
                     byTime.put(sec, title);
                 }
             }
@@ -478,6 +620,7 @@ public class NativeStreamPlugin extends Plugin {
         requestNotificationsIfNeeded();
         isBuffering = true;
 
+        // STRICT SINGLE-SHOT EXTRACTION: never auto-retry StreamInfo.getInfo(...)
         executor.execute(() -> {
             try {
                 OkHttpDownloader.ensureInitialized();
@@ -489,12 +632,15 @@ public class NativeStreamPlugin extends Plugin {
 
                 StreamType type = info.getStreamType();
                 boolean isLive = type == StreamType.LIVE_STREAM || type == StreamType.AUDIO_LIVE_STREAM;
-                ResolvedMedia media = selectPlayableStream(info, isLive);
-                if (media == null || media.url == null || media.url.isEmpty()) {
+                List<ResolvedMedia> candidates = selectPlayableCandidates(info, isLive);
+                if (candidates.isEmpty()) {
                     isBuffering = false;
-                    call.reject("No playable audio stream found");
+                    call.reject("No playable audio stream found — tap Retry");
                     return;
                 }
+
+                final ResolvedMedia primary = candidates.get(0);
+                final ResolvedMedia secondary = candidates.size() > 1 ? candidates.get(1) : null;
 
                 String videoId = info.getId() != null ? info.getId() : "";
                 String title = (titleOverride != null && !titleOverride.trim().isEmpty())
@@ -525,6 +671,11 @@ public class NativeStreamPlugin extends Plugin {
                         hasActiveTrack = true;
                         isBuffering = true;
 
+                        fallbackCandidate = secondary;
+                        fallbackAttempted = false;
+                        pendingStartAtMs = (!isLive && startAtSec > 0.0) ? (long) (startAtSec * 1000.0) : 0L;
+                        currentMediaId = videoId.isEmpty() ? url : videoId;
+
                         MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
                                 .setTitle(title)
                                 .setArtist(uploader)
@@ -532,19 +683,20 @@ public class NativeStreamPlugin extends Plugin {
                         if (!thumbUrl.isEmpty()) {
                             metaBuilder.setArtworkUri(Uri.parse(thumbUrl));
                         }
+                        currentMediaMetadata = metaBuilder.build();
 
                         MediaItem.Builder itemBuilder = new MediaItem.Builder()
-                                .setMediaId(videoId.isEmpty() ? url : videoId)
-                                .setUri(media.url)
-                                .setMediaMetadata(metaBuilder.build());
-                        if (media.mimeType != null && !media.mimeType.isEmpty()) {
-                            itemBuilder.setMimeType(media.mimeType);
+                                .setMediaId(currentMediaId)
+                                .setUri(primary.url)
+                                .setMediaMetadata(currentMediaMetadata);
+                        if (primary.mimeType != null && !primary.mimeType.isEmpty()) {
+                            itemBuilder.setMimeType(primary.mimeType);
                         }
 
                         attachedPlayer.setMediaItem(itemBuilder.build());
                         applyVolumeLocked(attachedPlayer);
-                        if (!isLive && startAtSec > 0.0) {
-                            attachedPlayer.seekTo((long) (startAtSec * 1000.0));
+                        if (pendingStartAtMs > 0L) {
+                            attachedPlayer.seekTo(pendingStartAtMs);
                         }
                         attachedPlayer.prepare();
                         attachedPlayer.setPlayWhenReady(true);
@@ -567,12 +719,12 @@ public class NativeStreamPlugin extends Plugin {
                 });
             } catch (Exception e) {
                 if (seq == requestSeq) isBuffering = false;
-                String msg = e.getMessage() != null ? e.getMessage() : "Failed to extract YouTube stream";
+                String friendly = toUserFriendlyError(e, "Failed to extract YouTube stream — tap Retry");
                 JSObject errPayload = new JSObject();
-                errPayload.put("message", msg);
+                errPayload.put("message", friendly);
                 errPayload.put("videoId", currentVideoId != null ? currentVideoId : "");
                 notifyListeners("error", errPayload);
-                call.reject(msg);
+                call.reject(friendly);
             }
         });
     }
@@ -608,6 +760,9 @@ public class NativeStreamPlugin extends Plugin {
         mainHandler.post(() -> {
             hasActiveTrack = false;
             isBuffering = false;
+            fallbackCandidate = null;
+            fallbackAttempted = false;
+            pendingStartAtMs = 0L;
             stopPolling();
             currentVideoId = null;
             currentTitle = "";

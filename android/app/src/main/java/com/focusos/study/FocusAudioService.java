@@ -11,9 +11,14 @@ import androidx.media3.common.C;
 import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
+
+import java.util.HashMap;
+import java.util.Map;
 
 @OptIn(markerClass = UnstableApi.class)
 public class FocusAudioService extends MediaSessionService {
@@ -41,12 +46,24 @@ public class FocusAudioService extends MediaSessionService {
     public void onCreate() {
         super.onCreate();
 
+        Map<String, String> defaultHeaders = new HashMap<>();
+        defaultHeaders.put("User-Agent", OkHttpDownloader.USER_AGENT);
+        defaultHeaders.put("Origin", "https://www.youtube.com");
+        defaultHeaders.put("Referer", "https://www.youtube.com/");
+        defaultHeaders.put("Accept-Language", OkHttpDownloader.ACCEPT_LANGUAGE);
+
+        OkHttpDataSource.Factory okHttpDataSourceFactory =
+                new OkHttpDataSource.Factory(OkHttpDownloader.getSharedClient())
+                        .setUserAgent(OkHttpDownloader.USER_AGENT)
+                        .setDefaultRequestProperties(defaultHeaders);
+
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                 .build();
 
         exoPlayer = new ExoPlayer.Builder(this)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(okHttpDataSourceFactory))
                 // handleAudioFocus = false lets WebView Nature & Focus Noise layers
                 // play simultaneously underneath YouTube audio without Android ducking/pausing either bus.
                 .setAudioAttributes(audioAttributes, false)

@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(KeepAwakePlugin.class);
         registerPlugin(NativeStreamPlugin.class);
+        registerPlugin(FocusNativePlugin.class);
         super.onCreate(savedInstanceState);
 
         Window window = getWindow();

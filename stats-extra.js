@@ -809,10 +809,32 @@ window.FocusStatsExtra = (() => {
     g.font = '400 18px Roboto, system-ui, sans-serif';
     g.fillText('focus-os · offline study analytics', W / 2, H - 68);
 
-    // Export PNG (native Share sheet on Android WebView when available, else anchor download)
+    // Export PNG (FocusNative FileProvider share on Android APK, navigator.share / anchor download on Web PWA)
     canvas.toBlob(async (blob) => {
       if (!blob) return;
       const filename = `focus-os-${dateKey}.png`;
+      const nativePlugin = (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.FocusNative) || null;
+      if (nativePlugin && typeof nativePlugin.saveOrShareFile === 'function') {
+        try {
+          const base64Data = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              const s = String(reader.result || '');
+              const idx = s.indexOf(',');
+              resolve(idx >= 0 ? s.slice(idx + 1) : s);
+            };
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+          });
+          await nativePlugin.saveOrShareFile({
+            filename,
+            mimeType: 'image/png',
+            base64Data,
+            mode: 'share'
+          });
+          return;
+        } catch (_) {}
+      }
       try {
         const file = new File([blob], filename, { type: 'image/png' });
         if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {

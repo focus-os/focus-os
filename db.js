@@ -10,6 +10,8 @@ window.FocusDB = (() => {
     keepAwake: true,
     pomoWorkMin: 50,
     pomoBreakMin: 10,
+    pomoChimes: true,
+    autoDnd: false,
     breakMinSec: 30,
     breakTags: ['#meals', '#bathroom', '#rest', '#other'],
     activeSubjectId: 'subj_physics',

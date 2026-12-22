@@ -9,7 +9,7 @@
   <title>Focus OS</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=17" />
+  <link rel="stylesheet" href="./styles.css?v=18" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -243,7 +243,10 @@
             <input type="url" class="embedded-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube URL..." autocomplete="off" spellcheck="false" />
             <button class="hairline-btn" id="audio-stream-load">Load</button>
           </div>
-          <div class="audio-stream-error muted-xs hidden" id="audio-stream-error"></div>
+          <div class="audio-stream-error-box hidden" id="audio-stream-error-box">
+            <div class="audio-stream-error-text muted-xs" id="audio-stream-error"></div>
+            <button class="audio-mini-ctrl" id="audio-stream-retry">Retry</button>
+          </div>
 
           <!-- 2. STREAM PLAYLISTS -->
           <div class="stream-pl-section">
@@ -419,6 +422,27 @@
         <input type="number" min="5" max="3600" class="embedded-num" id="set-break-min" />
       </div>
 
+      <div class="settings-row">
+        <div class="settings-row-info">
+          <div class="settings-key">Pomodoro chimes</div>
+          <div class="settings-sub">Sound &amp; vibration when a Pomodoro interval ends</div>
+        </div>
+        <button class="text-action" id="set-pomo-chimes">On</button>
+      </div>
+
+      <div class="settings-row" id="set-auto-dnd-row">
+        <div class="settings-row-info">
+          <div class="settings-key">Auto Do Not Disturb</div>
+          <div class="settings-sub" id="set-auto-dnd-sub">Silence notifications while studying (APK only)</div>
+        </div>
+        <button class="text-action muted" id="set-auto-dnd">Off</button>
+      </div>
+
+      <div class="dnd-perm-row hidden" id="set-dnd-perm-row">
+        <span class="dnd-perm-text">Grant DND access in Android Settings to enable Auto DND.</span>
+        <button class="hairline-btn" id="btn-open-dnd-settings">Open Settings</button>
+      </div>
+
       <div class="settings-section-label">SUBJECTS</div>
       <div class="settings-list" id="set-subjects-list"></div>
       <div class="settings-row">
@@ -446,7 +470,7 @@
 
       <div class="settings-row">
         <div class="settings-row-info">
-          <div class="settings-key" id="set-app-version">App cache (v17)</div>
+          <div class="settings-key" id="set-app-version">App cache (v18)</div>
           <div class="settings-sub" id="set-app-version-sub">Reload latest files without touching your study data</div>
         </div>
         <button class="text-action" id="btn-force-refresh">Force Refresh</button>
@@ -685,8 +709,13 @@
   <div class="modal-backdrop hidden" id="modal-chapters">
     <div class="hairline-dialog">
       <div class="dialog-title" id="ch-modal-title">Edit Chapters</div>
-      <div class="muted-xs" id="ch-modal-sub" style="margin:-10px 0 12px">Paste YouTube description or timestamps (MM:SS or HH:MM:SS).</div>
-      <textarea class="chapters-textarea" id="ch-textarea" placeholder="1. WYS - Snowman (00:15)&#10;[03:25] Fatb - Cotton Cloud&#10;07:45 - Idealism - Controlla&#10;1:01:05 Outro"></textarea>
+      <div class="muted-xs" id="ch-modal-sub" style="margin:-10px 0 10px">Paste YouTube description or timestamps (MM:SS or H:MM:SS).</div>
+      <div class="ch-import-row">
+        <span class="muted-xs">Or load a plain-text tracklist file:</span>
+        <label class="audio-mini-ctrl" for="ch-file-input" id="ch-import-txt" style="cursor:pointer">Import .txt</label>
+        <input type="file" id="ch-file-input" accept=".txt,text/plain" hidden />
+      </div>
+      <textarea class="chapters-textarea" id="ch-textarea" placeholder="0:05:48 Debussy - Clair de Lune&#10;1. WYS - Snowman (00:15)&#10;[03:25] Fatb - Cotton Cloud&#10;1:23:07 Bach - Prelude"></textarea>
       <div class="muted-xs" id="ch-preview-count" style="margin-bottom:6px">0 chapters parsed</div>
       <div class="chapters-preview hidden" id="ch-preview-list"></div>
       <div class="dialog-actions">
@@ -740,12 +769,12 @@
     </div>
   </div>
 
-  <script src="./icons.js?v=17"></script>
-  <script src="./db.js?v=17"></script>
-  <script src="./audio.js?v=17"></script>
-  <script src="./stats-day.js?v=17"></script>
-  <script src="./stats-macro.js?v=17"></script>
-  <script src="./stats-extra.js?v=17"></script>
-  <script src="./app.js?v=17"></script>
+  <script src="./icons.js?v=18"></script>
+  <script src="./db.js?v=18"></script>
+  <script src="./audio.js?v=18"></script>
+  <script src="./stats-day.js?v=18"></script>
+  <script src="./stats-macro.js?v=18"></script>
+  <script src="./stats-extra.js?v=18"></script>
+  <script src="./app.js?v=18"></script>
 </body>
 </html>
