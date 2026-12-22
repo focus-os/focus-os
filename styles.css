@@ -2896,23 +2896,37 @@ body.zen-mode #view-timer {
 
 /* ========== V12: 4-TAB TOPBAR, TIMER MINI-PLAYER & DEDICATED MUSIC VIEW ========== */
 
-/* Ensure 4 top-nav tabs (Events | Timer | Stats | Music) stay clear of gear icon on narrow phones */
+/* Center 4 top-nav tabs (Events | Timer | Stats | Music) symmetrically on narrow phones */
 @media (max-width: 480px) {
   .topbar {
-    justify-content: flex-start;
-    padding: 0 56px 0 18px;
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
+    align-items: center;
+    padding-left: calc(10px + var(--safe-left));
+    padding-right: calc(10px + var(--safe-right));
   }
   .nav-tabs {
-    gap: 20px;
+    grid-column: 2;
+    justify-self: center;
+    gap: 16px;
   }
   .nav-tab {
     font-size: 13px;
+    padding: 0 2px;
+    white-space: nowrap;
+  }
+  .topbar .icon-btn {
+    position: static;
+    grid-column: 3;
+    justify-self: end;
+    width: 34px;
+    height: 34px;
   }
 }
 
 /* Dedicated Music Tab (#view-music) */
 #view-music {
-  padding: 24px 20px 64px;
+  padding: 28px 20px 64px;
 }
 
 .music-layout {
@@ -2933,7 +2947,7 @@ body.zen-mode #view-timer {
 
 @media (min-width: 780px) {
   #view-music {
-    padding: 36px 28px 64px;
+    padding: 40px 28px 64px;
   }
   .music-layout {
     display: grid;
@@ -2943,7 +2957,13 @@ body.zen-mode #view-timer {
   }
   .music-left-col {
     position: sticky;
-    top: 78px;
+    top: calc(78px + var(--safe-top));
+    max-height: calc(100dvh - 96px - var(--safe-top));
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .music-left-col::-webkit-scrollbar {
+    display: none;
   }
   .music-track-list,
   .music-stream-panel {
@@ -2953,6 +2973,7 @@ body.zen-mode #view-timer {
 
 /* Now Playing Header — single subtle bottom hairline, zero box card */
 .music-now-playing {
+  padding-top: 2px;
   padding-bottom: 22px;
   border-bottom: 1px solid var(--line-subtle);
 }
@@ -2962,7 +2983,7 @@ body.zen-mode #view-timer {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 10px;
+  margin-bottom: 16px;
 }
 
 .music-np-genre {
@@ -2983,33 +3004,105 @@ body.zen-mode #view-timer {
 
 .music-np-head {
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 14px;
-  margin-bottom: 24px;
+  margin-bottom: 22px;
+  width: 100%;
+  min-width: 0;
 }
 
 .music-np-head-text {
+  width: 100%;
   min-width: 0;
-  flex: 1;
+  text-align: center;
 }
 
 .music-np-art {
-  width: 60px;
-  height: 60px;
+  width: clamp(180px, 58vw, 260px);
+  aspect-ratio: 1 / 1;
+  height: auto;
   object-fit: cover;
   border-radius: var(--radius);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: #000000;
   flex-shrink: 0;
   display: block;
+  margin: 0 auto;
+}
+
+@media (min-width: 780px) {
+  .music-np-art {
+    width: clamp(180px, 30vh, 260px);
+  }
 }
 
 .music-np-title {
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 400;
-  line-height: 1.2;
+  line-height: 1.25;
   letter-spacing: -0.01em;
   color: var(--fg);
   margin: 0 0 6px;
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* Reusable single-line conditional infinite marquee */
+.marquee-container {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.marquee-container.is-marquee {
+  text-align: left;
+  mask-image: linear-gradient(to right, transparent 0%, #000 14px, #000 calc(100% - 14px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 14px, #000 calc(100% - 14px), transparent 100%);
+}
+
+.marquee-single {
+  display: inline-block;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.marquee-track {
+  display: inline-flex;
+  align-items: baseline;
+  width: max-content;
+  will-change: transform;
+}
+
+.marquee-text {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.marquee-spacer {
+  display: inline-block;
+  width: 48px;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .marquee-container.is-marquee .marquee-track {
+    animation-name: var(--marquee-anim-name, focus-marquee-default);
+    animation-duration: var(--marquee-duration, 10s);
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+  }
+}
+
+.marquee-container.is-marquee:hover .marquee-track,
+.marquee-container.is-marquee:active .marquee-track,
+.marquee-container.is-marquee:focus-within .marquee-track,
+.marquee-container.is-marquee:focus-visible .marquee-track {
+  animation-play-state: paused;
 }
 
 .music-np-sub {
@@ -3017,14 +3110,47 @@ body.zen-mode #view-timer {
   color: var(--fg-muted);
   margin-bottom: 0;
   min-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .music-np-controls {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 28px;
-  margin-bottom: 24px;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.music-ctrl-icon-btn {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-muted);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius);
+  flex-shrink: 0;
+  transition: color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.music-ctrl-icon-btn:hover,
+.music-ctrl-icon-btn:active {
+  color: var(--fg);
+  border-color: var(--line);
+}
+
+.music-ctrl-icon-btn.active {
+  color: #FFFFFF;
+  border-color: #FFFFFF;
+}
+
+.music-ctrl-icon-btn:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 .music-ctrl-btn {
@@ -3048,6 +3174,7 @@ body.zen-mode #view-timer {
 .music-play-btn {
   width: 52px;
   height: 52px;
+  flex-shrink: 0;
 }
 
 .music-progress-wrap {
@@ -3289,15 +3416,51 @@ body.zen-mode #view-timer .timer-bottom-right {
 }
 
 /* ========== V14: BUILT-IN SUBFILTERS, LOCAL LIBRARY & STREAM OPEN LINK ========== */
+.music-shuffle-all-btn,
+.music-scope-shuffle-btn,
+.playlist-scope-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 5px 10px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--fg-soft);
+  border-color: var(--line-subtle);
+  border-radius: var(--radius);
+}
+
+.music-shuffle-all-btn:hover,
+.music-scope-shuffle-btn:hover,
+.playlist-scope-btn:hover {
+  color: var(--fg);
+  border-color: var(--line);
+}
+
+.music-shuffle-all-btn.active,
+.music-scope-shuffle-btn.active,
+.playlist-scope-btn.active {
+  color: #FFFFFF;
+  border-color: #FFFFFF;
+}
+
+.music-builtin-subfilters-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
 .music-builtin-subfilters {
   display: flex;
   align-items: center;
   gap: 14px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 2px 0 8px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--line-subtle);
+  flex: 1;
+  min-width: 0;
 }
 
 .music-builtin-subfilters::-webkit-scrollbar {
@@ -3348,6 +3511,22 @@ body.zen-mode #view-timer .timer-bottom-right {
   gap: 12px;
   padding: 6px 0 10px;
   border-bottom: 1px solid var(--line-subtle);
+  flex-wrap: wrap;
+}
+
+.audio-local-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.playlist-manage-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .audio-local-meta {
@@ -3783,13 +3962,17 @@ body.zen-mode #view-timer .timer-bottom-right {
 .topbar {
   height: calc(50px + var(--safe-top));
   padding-top: var(--safe-top);
-  padding-left: calc(20px + var(--safe-left));
-  padding-right: calc(20px + var(--safe-right));
 }
 
-.icon-btn {
-  top: calc(var(--safe-top) + 8px);
-  right: calc(16px + var(--safe-right));
+@media (min-width: 481px) {
+  .topbar {
+    padding-left: calc(20px + var(--safe-left));
+    padding-right: calc(20px + var(--safe-right));
+  }
+  .icon-btn {
+    top: calc(var(--safe-top) + 8px);
+    right: calc(16px + var(--safe-right));
+  }
 }
 
 .view {
@@ -3828,8 +4011,8 @@ body.zen-mode #view-timer .timer-bottom-right {
 
 @media (max-width: 480px) {
   .topbar {
-    padding-left: calc(18px + var(--safe-left));
-    padding-right: calc(56px + var(--safe-right));
+    padding-left: calc(10px + var(--safe-left));
+    padding-right: calc(10px + var(--safe-right));
   }
 }
 

@@ -110,7 +110,8 @@ window.FocusAudio = (() => {
 
   // Single central primary source mutex: 'builtin' | 'local' | 'stream' | null
   let primarySource = null;
-  let musicLoop = true;
+  let loopMode = 'off'; // 'off' | 'all' | 'one'
+  let musicLoop = false;
 
   let artworkPngUrl = null;
   let paused = false;
@@ -799,13 +800,13 @@ window.FocusAudio = (() => {
 
     plugin.addListener('ended', (ev) => {
       const mode = (ev && ev.sourceMode) || (primarySource === 'stream' ? 'stream' : primarySource);
-      if (mode === 'local' && musicNativeEngine && primarySource === 'local') {
+      if ((mode === 'local' || mode === 'builtin') && musicNativeEngine && primarySource === mode) {
         musicNativeBuffering = false;
         musicNativePlaying = false;
         layers.music.rendering = false;
         emitProgress();
         notify();
-        if (!musicLoop && onMusicEndedCb) {
+        if (loopMode !== 'one' && onMusicEndedCb) {
           onMusicEndedCb((ev && ev.trackId) || layers.music.trackId);
         }
         return;
@@ -2086,7 +2087,7 @@ window.FocusAudio = (() => {
             title: readyTrk.name,
             artist: readyTrk.artist || 'Local Audio',
             artworkPath: readyTrk.artworkPath || '',
-            loop: Boolean(musicLoop),
+            loop: loopMode === 'one',
             trackId: readyTrk.id
           });
         } else {
@@ -2095,7 +2096,7 @@ window.FocusAudio = (() => {
             assetPath: trk.src,
             title: trk.name,
             artist: genreName,
-            loop: true,
+            loop: loopMode === 'one',
             trackId: trk.id
           });
         }
@@ -2128,7 +2129,7 @@ window.FocusAudio = (() => {
         if (isTemp) URL.revokeObjectURL(url);
         return null;
       }
-      await startSlotUrl(L, url, isTemp, trk.durationSec || 38, trk.local ? musicLoop : true);
+      await startSlotUrl(L, url, isTemp, trk.durationSec || 38, loopMode === 'one');
       persistAudioSession();
       return trk.id;
     } catch (_) {
@@ -2374,7 +2375,7 @@ window.FocusAudio = (() => {
       L.isTempObjectUrl = isTemp;
       L.loopSec = loopSec;
       L.el.src = url;
-      L.el.loop = trk.local ? musicLoop : true;
+      L.el.loop = trk.layer === 'music' ? (loopMode === 'one') : true;
       L.el.muted = false;
       applyEffectiveVolume(L);
       L.el.load();
@@ -2591,18 +2592,32 @@ window.FocusAudio = (() => {
     applyYtVolume();
   }
 
-  function setMusicLoop(shouldLoop) {
-    musicLoop = Boolean(shouldLoop);
-    if (primarySource === 'local') {
+  function setLoopMode(mode) {
+    const valid = mode === 'one' || mode === 'all' ? mode : 'off';
+    loopMode = valid;
+    musicLoop = valid === 'one';
+    if (primarySource === 'local' || primarySource === 'builtin') {
       if (musicNativeEngine) {
         const native = getNativeStreamPlugin();
-        if (native && native.setRepeatMode) {
+        if (native && native.setLoopMode) {
+          try { native.setLoopMode({ repeatOne: musicLoop }).catch(() => {}); } catch (_) {}
+        } else if (native && native.setRepeatMode) {
           try { native.setRepeatMode({ loop: musicLoop }).catch(() => {}); } catch (_) {}
         }
       } else if (layers.music.el) {
         layers.music.el.loop = musicLoop;
       }
     }
+    notify();
+    return loopMode;
+  }
+
+  function getLoopMode() {
+    return loopMode;
+  }
+
+  function setMusicLoop(shouldLoop) {
+    setLoopMode(shouldLoop ? 'one' : (loopMode === 'one' ? 'off' : loopMode));
   }
 
   function getProgress() {
@@ -2671,6 +2686,7 @@ window.FocusAudio = (() => {
     const activeCount = activeIds.length + (hasStream ? 1 : 0);
     return {
       primarySource,
+      loopMode,
       paused,
       isPlaying: isActivelyPlaying(),
       error: lastError || (hasStream ? ytState.error : ''),
@@ -2801,6 +2817,8 @@ window.FocusAudio = (() => {
     skipTrack,
     setLayerVolume,
     setMasterVolume,
+    setLoopMode,
+    getLoopMode,
     setMusicLoop,
     getProgress,
     seekPct,

@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=19" />
+  <link rel="stylesheet" href="./styles.css?v=20" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -129,10 +129,12 @@
             </div>
           </div>
 
-          <div class="music-np-controls">
-            <button class="music-ctrl-btn" id="music-btn-prev" aria-label="Previous track">Prev</button>
+          <div class="music-np-controls" id="music-np-controls">
+            <button class="music-ctrl-icon-btn" id="music-btn-shuffle" aria-label="Shuffle" aria-pressed="false" title="Shuffle"></button>
+            <button class="music-ctrl-icon-btn" id="music-btn-prev" aria-label="Previous track" title="Previous"></button>
             <button class="circle-outline-btn music-play-btn" id="music-btn-playpause" aria-label="Play or Pause"></button>
-            <button class="music-ctrl-btn" id="music-btn-next" aria-label="Next track">Next</button>
+            <button class="music-ctrl-icon-btn" id="music-btn-next" aria-label="Next track" title="Next"></button>
+            <button class="music-ctrl-icon-btn" id="music-btn-loop" aria-label="Loop: Off" data-loop-mode="off" title="Loop: Off"></button>
           </div>
 
           <div class="music-progress-wrap">
@@ -214,11 +216,15 @@
         <div class="music-search-row">
           <input type="search" class="music-search-input" id="music-search" placeholder="Filter tracks..." autocomplete="off" spellcheck="false" />
           <button class="tiny-icon-btn hidden" id="music-search-clear" aria-label="Clear filter">×</button>
+          <button class="hairline-btn music-shuffle-all-btn" id="music-btn-shuffle-all" title="Shuffle all Built-in & Local songs">Shuffle All</button>
         </div>
 
         <div class="audio-genres music-genres" id="audio-genres" role="tablist"></div>
 
-        <div class="music-builtin-subfilters hidden" id="music-builtin-subfilters" role="tablist"></div>
+        <div class="music-builtin-subfilters-row hidden" id="music-builtin-subfilters-row">
+          <div class="music-builtin-subfilters" id="music-builtin-subfilters" role="tablist"></div>
+          <button class="hairline-btn music-scope-shuffle-btn" id="music-btn-shuffle-builtin" title="Shuffle all Built-in tracks">Shuffle</button>
+        </div>
 
         <div class="audio-track-list music-track-list" id="audio-track-list"></div>
 
@@ -229,13 +235,18 @@
               <div class="audio-mixer-title">ON-DEVICE LIBRARY</div>
               <div class="muted-xs" id="local-audio-hint">Stored privately offline · Excluded from JSON backups</div>
             </div>
-            <button class="hairline-btn" id="local-audio-import-btn">+ Import Audio</button>
+            <div class="row-actions audio-local-actions">
+              <button class="hairline-btn music-scope-shuffle-btn" id="local-audio-shuffle-btn" title="Shuffle all Local tracks">Shuffle</button>
+              <button class="hairline-btn" id="local-audio-import-btn">+ Import Audio</button>
+            </div>
             <input type="file" id="local-audio-input" accept="audio/*" multiple class="hidden" />
           </div>
           <div class="playlist-tabs-bar" id="local-playlist-tabs"></div>
           <div class="playlist-manage-bar hidden" id="local-playlist-manage">
             <span class="muted-xs" id="local-playlist-label">Playlist</span>
-            <div class="row-actions">
+            <div class="row-actions playlist-manage-actions">
+              <button class="hairline-btn playlist-scope-btn" id="local-pl-shuffle" title="Shuffle this playlist">Shuffle</button>
+              <button class="hairline-btn playlist-scope-btn" id="local-pl-loop" aria-pressed="false" title="Loop this playlist">Loop</button>
               <button class="text-action muted" id="local-pl-rename">Rename</button>
               <button class="text-action danger" id="local-pl-delete">Delete ×</button>
             </div>
@@ -777,12 +788,13 @@
     </div>
   </div>
 
-  <script src="./icons.js?v=19"></script>
-  <script src="./db.js?v=19"></script>
-  <script src="./audio.js?v=19"></script>
-  <script src="./stats-day.js?v=19"></script>
-  <script src="./stats-macro.js?v=19"></script>
-  <script src="./stats-extra.js?v=19"></script>
-  <script src="./app.js?v=19"></script>
+  <script src="./icons.js?v=20"></script>
+  <script src="./db.js?v=20"></script>
+  <script src="./queue.js?v=20"></script>
+  <script src="./audio.js?v=20"></script>
+  <script src="./stats-day.js?v=20"></script>
+  <script src="./stats-macro.js?v=20"></script>
+  <script src="./stats-extra.js?v=20"></script>
+  <script src="./app.js?v=20"></script>
 </body>
 </html>

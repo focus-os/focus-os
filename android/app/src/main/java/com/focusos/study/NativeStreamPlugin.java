@@ -85,7 +85,7 @@ public class NativeStreamPlugin extends Plugin {
     private static final Pattern URL_SCRUB_PATTERN = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
     private static final Pattern BARE_DIGITS_PATTERN = Pattern.compile("^\\d+$");
 
-    private static final int MAX_ART_PX = 512;
+    private static final int MAX_ART_PX = 1024;
     private static final String DIR_LOCAL_AUDIO = "local_audio";
     private static final String DIR_LOCAL_ART = "local_art";
 
@@ -889,6 +889,17 @@ public class NativeStreamPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setLoopMode(PluginCall call) {
+        boolean repeatOne = Boolean.TRUE.equals(call.getBoolean("repeatOne", false));
+        mainHandler.post(() -> {
+            if (attachedPlayer != null) {
+                attachedPlayer.setRepeatMode(repeatOne ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+            }
+            call.resolve(new JSObject().put("repeatOne", repeatOne));
+        });
+    }
+
+    @PluginMethod
     public void playAsset(PluginCall call) {
         String rawPath = call.getString("assetPath", "");
         if (rawPath == null || rawPath.trim().isEmpty()) {
@@ -1335,7 +1346,7 @@ public class NativeStreamPlugin extends Plugin {
             }
 
             try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                if (target.compress(Bitmap.CompressFormat.JPEG, 85, fos)) {
+                if (target.compress(Bitmap.CompressFormat.JPEG, 90, fos)) {
                     fos.flush();
                     return outFile.getAbsolutePath();
                 }
