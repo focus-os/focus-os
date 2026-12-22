@@ -1,5 +1,22 @@
 apply plugin: 'com.android.application'
 
+def ciVersionCode = System.getenv("ANDROID_VERSION_CODE")?.trim()
+def ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.trim()
+def resolvedVersionCode = ciVersionCode
+    ? ciVersionCode.toInteger()
+    : ((ciRunNumber ? ciRunNumber.toInteger() : 1) + 10)
+def resolvedVersionName = ciRunNumber ? "1.0.${ciRunNumber}" : "1.0.0"
+
+def releaseStorePath = System.getenv("KEYSTORE_PATH")?.trim()
+def releaseStorePassword = System.getenv("KEYSTORE_PASSWORD")
+def releaseKeyAlias = System.getenv("KEY_ALIAS")?.trim()
+def releaseKeyPassword = System.getenv("KEY_PASSWORD")
+def hasReleaseSigning = releaseStorePath &&
+    releaseStorePassword &&
+    releaseKeyAlias &&
+    releaseKeyPassword &&
+    file(releaseStorePath).exists()
+
 android {
     namespace = "com.focusos.study"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +24,8 @@ android {
         applicationId "com.focusos.study"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode resolvedVersionCode
+        versionName resolvedVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -21,10 +38,24 @@ android {
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
     }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseStorePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
+            shrinkResources false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

@@ -69,22 +69,7 @@ jobs:
       - name: Grant execute permission to gradlew
         run: chmod +x android/gradlew
 
-      - name: Build Debug APK
-        working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
-
-      - name: Prepare Debug APK artifact
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk FocusOS-debug.apk
-
-      - name: Upload Debug APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: FocusOS-debug.apk
-          path: FocusOS-debug.apk
-          archive: false
-          retention-days: 30
-
-      - name: Check optional release signing secrets
+      - name: Check release signing secrets
         id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -96,6 +81,17 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Unsigned Debug Build Fallback"
+              echo ""
+              echo "Release signing secrets are not all configured yet, so a debug APK (\`FocusOS-debug.apk\`) was built instead."
+              echo ""
+              echo "To enable permanently signed release APKs (\`FocusOS-release.apk\`), add all 4 GitHub repository secrets:"
+              echo "- \`KEYSTORE_BASE64\`"
+              echo "- \`KEYSTORE_PASSWORD\`"
+              echo "- \`KEY_ALIAS\`"
+              echo "- \`KEY_PASSWORD\`"
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Decode keystore & build Signed Release APK
@@ -103,18 +99,19 @@ jobs:
         working-directory: android
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PATH: ${{ runner.temp }}/focus-os-release.keystore
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > app/release.keystore
-          ./gradlew assembleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="$PWD/app/release.keystore" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
-          rm -f app/release.keystore
+          echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$RUNNER_TEMP/focus-os-release.keystore"
+          ./gradlew assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../FocusOS-release.apk
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/focus-os-release.keystore"
 
       - name: Upload Signed Release APK
         if: steps.signing.outputs.enabled == 'true'
@@ -122,5 +119,25 @@ jobs:
         with:
           name: FocusOS-release.apk
           path: FocusOS-release.apk
+          archive: false
+          retention-days: 30
+
+      - name: Build Debug APK (fallback)
+        if: steps.signing.outputs.enabled != 'true'
+        working-directory: android
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare Debug APK artifact
+        if: steps.signing.outputs.enabled != 'true'
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk FocusOS-debug.apk
+
+      - name: Upload Debug APK
+        if: steps.signing.outputs.enabled != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: FocusOS-debug.apk
+          path: FocusOS-debug.apk
           archive: false
           retention-days: 30
