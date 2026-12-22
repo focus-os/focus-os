@@ -15,8 +15,16 @@ Minimalist OLED study tracker PWA with a Capacitor 8 native Android shell (`com.
 
 ## 2. Strict Visual & UI Invariants
 
-- **Palette:** Pure `#000000` OLED black background with `1px` crisp white hairlines. Zero gradients.
-- **Geometry:** Sharp `2px` corners. Zero rounded pill buttons and zero bulky cards.
+- **Palette:** Pure `#000000` OLED black background with `1px` crisp white hairlines across Events, Timer, Stats, and Settings. Zero gradients.
+- **Geometry (Events, Timer, Stats, Settings):** Sharp `2px` corners. Zero rounded pill buttons and zero bulky cards. Do not restyle their content internals when working on Music or Header.
+- **Unified 5-Tab Pure-Black Header (all views):** Pure `#000000` background with a faint `1px solid #141418` bottom hairline and a centered single-line row (`Events`, `Timer`, `Stats`, `Music`, `Settings`). No standalone settings gear icon. Active tab is `#FFFFFF` (`font-weight: 500`) with a `2px` white bottom underline; inactive tabs are `#8A8A93`. Keep mobile (`360px–430px`) tuned on one single line with zero overflow or wrapping.
+- **Music Section Obsidian-Card System (intentional elevation):** Scoped strictly to `#view-music` and `#modal-audio`:
+  - **Cards:** Near-black obsidian containers (`#09090B`–`#0C0C0E`), `1px solid #1C1C21` hairlines, `10px–12px` rounded corners (unified Now Playing card with embedded stream media & chapters, separate `ACTIVE MIX` card, recessed library banners).
+  - **Controls & Pills:** Ultra-dark obsidian (`#070709`), `1px solid #1E1E23`, `#E4E4E7`/`#A1A1AA` text, subtle `#121216` hover/active lift (zero washed-out medium gray).
+  - **Focal Accents:** Solid `#FFFFFF` with `#000000` icon/text strictly for (1) the circular Play/Pause transport button and (2) the currently selected filter pill (`All (N)` / selected playlist / mood pill).
+  - **Active Row Highlight:** `#111115` surface, `8px` rounded corners, and a crisp `6px` white indicator dot on the left.
+  - **Artwork & Glow:** Square Local cover (or minimal fallback plate), `16:9` Stream thumbnail (plus floating `#yt-persistent-host` on Web PWA fallback), and deterministic procedural SVG Atmospheric Plates for Built-in tracks, backed by a whisper-faint tightly clipped ambient glow (`opacity: 0.06–0.08`, small blur).
+  - **Stream Tab:** Single unified list merging visible presets and saved streams under `All (N)` (no separate `RECOMMENDED STREAMS` section and no duplicate right-column player/chapters panel).
 - **Typography:** Slender Roboto (`300` / `400` / `500`). Use `tabular-nums` on timers and counters.
 - **Timer bottom bar:** Symmetric layout — `Awake` (left), circular Play/Pause (center), `Sound: On/Paused/Off` (right).
 - **Fullscreen Event Timer:** Single-line `tabular-nums` display.

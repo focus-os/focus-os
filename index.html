@@ -12,18 +12,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=21" />
+  <link rel="stylesheet" href="./styles.css?v=22" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
   <header class="topbar" id="main-topbar">
-    <nav class="nav-tabs" role="tablist">
-      <button class="nav-tab active" data-view="events">Events</button>
-      <button class="nav-tab" data-view="timer">Timer</button>
-      <button class="nav-tab" data-view="stats">Stats</button>
-      <button class="nav-tab" data-view="music">Music</button>
+    <nav class="nav-tabs" aria-label="Primary navigation">
+      <button type="button" class="nav-tab active" data-view="events" aria-current="page">Events</button>
+      <button type="button" class="nav-tab" data-view="timer">Timer</button>
+      <button type="button" class="nav-tab" data-view="stats">Stats</button>
+      <button type="button" class="nav-tab" data-view="music">Music</button>
+      <button type="button" class="nav-tab" data-view="settings">Settings</button>
     </nav>
-    <button class="icon-btn" id="btn-open-settings" aria-label="Settings"></button>
   </header>
 
   <!-- VIEW: EVENTS -->
@@ -111,18 +111,44 @@
     <div class="stats-stage" id="stats-content"></div>
   </main>
 
-  <!-- VIEW: MUSIC (DEDICATED v13 AUDIO ENGINE) -->
+  <!-- VIEW: MUSIC (OBSIDIAN AUDIO STUDIO) -->
   <main class="view" id="view-music">
     <div class="music-layout" id="music-layout-root">
-      <!-- LEFT COLUMN: NOW PLAYING + ACTIVE MIX -->
+      <!-- LEFT COLUMN: UNIFIED NOW PLAYING CARD + SEPARATE ACTIVE MIX CARD -->
       <section class="music-left-col">
-        <div class="music-now-playing">
+        <div class="music-now-playing obsidian-card" id="music-np-card">
           <div class="music-np-meta">
-            <span class="music-np-genre" id="music-np-genre">Study Audio</span>
-            <span class="muted-xs" id="audio-now-playing">Off</span>
+            <span class="music-np-badge" id="music-np-genre">STUDY AUDIO</span>
+            <div class="music-np-meta-right">
+              <span class="music-status-pill" id="music-np-status-pill" data-status="off">
+                <span class="music-status-dot" aria-hidden="true"></span>
+                <span id="audio-now-playing">Off</span>
+              </span>
+              <a class="obs-btn music-np-open-ext hidden" id="audio-stream-open-ext" href="#" target="_blank" rel="noopener noreferrer">Open ↗</a>
+            </div>
           </div>
+
           <div class="music-np-head" id="music-np-head">
-            <img class="music-np-art hidden" id="music-np-art" alt="" decoding="async" />
+            <div class="music-np-art-stage" id="music-np-art-stage" data-mode="idle">
+              <div class="music-np-glow" id="music-np-glow" aria-hidden="true"></div>
+
+              <!-- Local album cover (or minimal obsidian fallback plate) -->
+              <img class="music-np-art hidden" id="music-np-art" alt="" decoding="async" />
+              <div class="music-np-plate hidden" id="music-np-local-fallback" aria-hidden="true"></div>
+
+              <!-- Built-in / Idle / Ambient procedural SVG Atmospheric Plate -->
+              <div class="music-np-plate" id="music-np-plate" aria-hidden="true"></div>
+
+              <!-- Stream 16:9 media frame (shows thumbnail on Native Android; hosts floating #yt-persistent-host on Web PWA) -->
+              <div class="music-np-stream-media hidden" id="music-np-stream-media">
+                <img class="music-np-stream-thumb hidden" id="music-np-stream-thumb" alt="" decoding="async" />
+                <div class="music-np-stream-thumb-fallback hidden" id="music-np-stream-thumb-fallback" aria-hidden="true"></div>
+                <div class="audio-stream-aspect" id="audio-stream-slot"></div>
+                <span class="music-np-live-badge hidden" id="native-stream-live">LIVE</span>
+                <button type="button" class="obs-btn music-np-ytui-btn hidden" id="stream-btn-ytui" title="Toggle native YouTube controls">YT UI</button>
+              </div>
+            </div>
+
             <div class="music-np-head-text">
               <h1 class="music-np-title" id="music-np-title">Nothing playing</h1>
               <div class="music-np-sub" id="music-np-sub">Select a track or ambient layer to start</div>
@@ -130,44 +156,68 @@
           </div>
 
           <div class="music-np-controls" id="music-np-controls">
-            <button class="music-ctrl-icon-btn" id="music-btn-shuffle" aria-label="Shuffle" aria-pressed="false" title="Shuffle"></button>
-            <button class="music-ctrl-icon-btn" id="music-btn-prev" aria-label="Previous track" title="Previous"></button>
-            <button class="circle-outline-btn music-play-btn" id="music-btn-playpause" aria-label="Play or Pause"></button>
-            <button class="music-ctrl-icon-btn" id="music-btn-next" aria-label="Next track" title="Next"></button>
-            <button class="music-ctrl-icon-btn" id="music-btn-loop" aria-label="Loop: Off" data-loop-mode="off" title="Loop: Off"></button>
+            <button type="button" class="music-ctrl-icon-btn" id="music-btn-shuffle" aria-label="Shuffle" aria-pressed="false" title="Shuffle"></button>
+            <button type="button" class="music-ctrl-icon-btn" id="music-btn-prev" aria-label="Previous track" title="Previous"></button>
+            <button type="button" class="music-play-btn" id="music-btn-playpause" aria-label="Play or Pause"></button>
+            <button type="button" class="music-ctrl-icon-btn" id="music-btn-next" aria-label="Next track" title="Next"></button>
+            <button type="button" class="music-ctrl-icon-btn" id="music-btn-loop" aria-label="Loop: Off" data-loop-mode="off" title="Loop: Off"></button>
           </div>
 
           <div class="music-progress-wrap">
-            <div class="music-progress-track" id="music-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-              <div class="music-progress-fill" id="music-progress-fill"></div>
+            <div class="music-progress-track" id="music-progress-track">
+              <div class="music-progress-fill" id="music-progress-fill" aria-hidden="true"></div>
+              <input type="range" min="0" max="1000" step="1" value="0" class="obs-slider music-scrubber" id="music-progress-slider" aria-label="Playback progress" />
             </div>
-            <div class="music-progress-times muted-xs tabular">
+            <div class="music-progress-times tabular">
               <span id="music-time-cur">0:00</span>
+              <span class="stream-live-badge hidden" id="stream-live-badge">LIVE</span>
               <span id="music-time-dur">0:00</span>
             </div>
           </div>
 
           <div class="music-master-row">
-            <span class="music-master-label">Master</span>
-            <input type="range" min="0" max="100" value="100" class="audio-slider" id="music-master-vol" aria-label="Master volume" />
-            <span class="muted-xs tabular audio-pct" id="music-master-pct">100%</span>
+            <span class="music-master-label-wrap">
+              <span class="music-master-icon" id="music-master-icon" aria-hidden="true"></span>
+              <span class="music-master-label">MASTER</span>
+            </span>
+            <input type="range" min="0" max="100" value="100" class="obs-slider" id="music-master-vol" aria-label="Master volume" />
+            <span class="tabular audio-pct" id="music-master-pct">100%</span>
+          </div>
+
+          <!-- Embedded Chapters Section (Stream Mode Only) -->
+          <div class="music-np-chapters-wrap hidden" id="music-np-chapters-wrap">
+            <div class="stream-chapters-section hidden" id="stream-chapters-section">
+              <div class="stream-chapters-head">
+                <span class="audio-mixer-title">CHAPTERS <span class="tabular" id="stream-chapters-count"></span></span>
+                <div class="stream-chapters-actions">
+                  <button type="button" class="obs-btn obs-btn-xs" id="stream-ch-prev" aria-label="Previous chapter">Prev</button>
+                  <button type="button" class="obs-btn obs-btn-xs" id="stream-ch-next" aria-label="Next chapter">Next</button>
+                  <button type="button" class="obs-btn obs-btn-xs hidden" id="stream-ch-reset-auto" title="Restore auto-extracted chapters">Reset</button>
+                  <button type="button" class="obs-btn obs-btn-xs" id="stream-ch-edit">Edit</button>
+                </div>
+              </div>
+              <div class="stream-chapters-list" id="stream-chapters-list"></div>
+            </div>
+            <div class="stream-chapters-empty-bar hidden" id="stream-chapters-empty-bar">
+              <button type="button" class="obs-btn obs-btn-xs" id="stream-btn-chapters">+ Chapters</button>
+            </div>
           </div>
         </div>
 
-        <!-- COMPACT ACTIVE MIX STRIP -->
-        <div class="audio-mixer music-mixer" id="audio-mixer">
+        <!-- SEPARATE ACTIVE MIX CARD -->
+        <div class="audio-mixer music-mixer obsidian-card" id="audio-mixer">
           <div class="audio-mixer-head">
-            <span class="audio-mixer-title">ACTIVE MIX <span class="muted-xs tabular" id="mix-count-label"></span></span>
-            <div class="row-actions">
-              <button class="hairline-btn hidden" id="audio-btn-save-mix">Save Mix</button>
-              <button class="text-action muted hidden" id="audio-btn-stop">Stop All</button>
+            <span class="audio-mixer-title">ACTIVE MIX <span class="tabular" id="mix-count-label"></span></span>
+            <div class="row-actions mix-head-actions">
+              <button type="button" class="obs-btn obs-btn-xs hidden" id="audio-btn-save-mix">Save Mix</button>
+              <button type="button" class="obs-btn obs-btn-xs hidden" id="audio-btn-stop">Stop All</button>
             </div>
           </div>
 
           <div class="audio-save-mix-row hidden" id="audio-save-mix-row">
-            <input type="text" class="embedded-input audio-save-mix-input" id="audio-save-mix-name" placeholder="Mix name" maxlength="48" />
-            <button class="hairline-btn" id="audio-save-mix-confirm">Save</button>
-            <button class="text-action muted" id="audio-save-mix-cancel">Cancel</button>
+            <input type="text" class="obs-input audio-save-mix-input" id="audio-save-mix-name" placeholder="Mix name" maxlength="48" />
+            <button type="button" class="obs-btn obs-btn-xs" id="audio-save-mix-confirm">Save</button>
+            <button type="button" class="obs-btn obs-btn-xs muted" id="audio-save-mix-cancel">Cancel</button>
           </div>
 
           <div class="audio-mix-empty muted-xs" id="mix-empty-hint">Pick 1 music track + up to 2 nature layers.</div>
@@ -176,175 +226,142 @@
             <div class="audio-mix-top">
               <span class="audio-mix-label"><span id="mix-music-kind">Music</span> · <span id="mix-music-name">Off</span></span>
               <div class="audio-mix-stream-actions">
-                <button class="audio-mini-ctrl hidden" id="mix-stream-playpause" aria-label="Play or pause stream">Pause</button>
-                <button class="audio-mini-ctrl hidden" id="mix-stream-mute" aria-label="Mute stream">Mute</button>
-                <button class="tiny-icon-btn" id="mix-music-clear" aria-label="Clear music">×</button>
+                <button type="button" class="obs-btn obs-btn-xs hidden" id="mix-stream-playpause" aria-label="Play or pause stream">Pause</button>
+                <button type="button" class="obs-btn obs-btn-xs hidden" id="mix-stream-mute" aria-label="Mute stream">Mute</button>
+                <button type="button" class="obs-icon-btn" id="mix-music-clear" aria-label="Clear music">×</button>
               </div>
             </div>
             <div class="audio-mix-slider-row">
-              <input type="range" min="0" max="100" value="48" class="audio-slider" id="audio-music-vol" />
-              <span class="muted-xs tabular audio-pct" id="audio-music-pct">48%</span>
+              <input type="range" min="0" max="100" value="48" class="obs-slider" id="audio-music-vol" aria-label="Music layer volume" />
+              <span class="tabular audio-pct" id="audio-music-pct">48%</span>
             </div>
           </div>
 
           <div class="audio-mix-row hidden" id="mix-amb1-row">
             <div class="audio-mix-top">
               <span class="audio-mix-label">Layer 1 · <span id="mix-amb1-name">Off</span></span>
-              <button class="tiny-icon-btn" id="mix-amb1-clear" aria-label="Clear layer 1">×</button>
+              <button type="button" class="obs-icon-btn" id="mix-amb1-clear" aria-label="Clear layer 1">×</button>
             </div>
             <div class="audio-mix-slider-row">
-              <input type="range" min="0" max="100" value="36" class="audio-slider" id="audio-amb1-vol" />
-              <span class="muted-xs tabular audio-pct" id="audio-amb1-pct">36%</span>
+              <input type="range" min="0" max="100" value="36" class="obs-slider" id="audio-amb1-vol" aria-label="Ambient layer 1 volume" />
+              <span class="tabular audio-pct" id="audio-amb1-pct">36%</span>
             </div>
           </div>
 
           <div class="audio-mix-row hidden" id="mix-amb2-row">
             <div class="audio-mix-top">
               <span class="audio-mix-label">Layer 2 · <span id="mix-amb2-name">Off</span></span>
-              <button class="tiny-icon-btn" id="mix-amb2-clear" aria-label="Clear layer 2">×</button>
+              <button type="button" class="obs-icon-btn" id="mix-amb2-clear" aria-label="Clear layer 2">×</button>
             </div>
             <div class="audio-mix-slider-row">
-              <input type="range" min="0" max="100" value="28" class="audio-slider" id="audio-amb2-vol" />
-              <span class="muted-xs tabular audio-pct" id="audio-amb2-pct">28%</span>
+              <input type="range" min="0" max="100" value="28" class="obs-slider" id="audio-amb2-vol" aria-label="Ambient layer 2 volume" />
+              <span class="tabular audio-pct" id="audio-amb2-pct">28%</span>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- RIGHT COLUMN: SEARCH + GENRE TABS + TRACK LIST / STREAM -->
+      <!-- RIGHT COLUMN: SEARCH + CATEGORY TABS + LIBRARY PANELS -->
       <section class="music-right-col">
         <div class="music-search-row">
-          <input type="search" class="music-search-input" id="music-search" placeholder="Filter tracks..." autocomplete="off" spellcheck="false" />
-          <button class="tiny-icon-btn hidden" id="music-search-clear" aria-label="Clear filter">×</button>
-          <button class="hairline-btn music-shuffle-all-btn" id="music-btn-shuffle-all" title="Shuffle all Built-in & Local songs">Shuffle All</button>
+          <div class="music-search-box">
+            <span class="music-input-icon" id="music-search-icon" aria-hidden="true"></span>
+            <input type="search" class="music-search-input" id="music-search" placeholder="Filter tracks..." autocomplete="off" spellcheck="false" />
+            <button type="button" class="obs-icon-btn hidden" id="music-search-clear" aria-label="Clear filter">×</button>
+          </div>
+          <button type="button" class="obs-btn music-shuffle-all-btn" id="music-btn-shuffle-all" title="Shuffle all Built-in & Local songs">
+            <span class="obs-btn-icon" id="music-shuffle-all-icon" aria-hidden="true"></span>
+            <span>Shuffle All</span>
+          </button>
         </div>
 
-        <div class="audio-genres music-genres" id="audio-genres" role="tablist"></div>
+        <div class="audio-genres music-genres" id="audio-genres" role="tablist" aria-label="Music categories"></div>
 
-        <div class="music-builtin-subfilters-row hidden" id="music-builtin-subfilters-row">
-          <div class="music-builtin-subfilters" id="music-builtin-subfilters" role="tablist"></div>
-          <button class="hairline-btn music-scope-shuffle-btn" id="music-btn-shuffle-builtin" title="Shuffle all Built-in tracks">Shuffle</button>
+        <!-- BUILT-IN STUDIO BANNER + MOOD FILTER PILLS -->
+        <div class="music-builtin-header-wrap hidden" id="music-builtin-subfilters-row">
+          <div class="obs-banner">
+            <div class="obs-banner-meta">
+              <div class="obs-banner-title">BUILT-IN LIBRARY</div>
+              <div class="obs-banner-sub">Bundled offline .opus · Zero data usage · Gapless study rotation</div>
+            </div>
+            <div class="obs-banner-actions">
+              <button type="button" class="obs-btn music-scope-shuffle-btn" id="music-btn-shuffle-builtin" title="Shuffle all Built-in tracks">
+                <span class="obs-btn-icon" id="music-shuffle-builtin-icon" aria-hidden="true"></span>
+                <span>Shuffle</span>
+              </button>
+              <button type="button" class="obs-btn music-scope-loop-btn" id="music-btn-loop-builtin" aria-pressed="false" title="Cycle loop mode for Built-in tracks">Loop</button>
+            </div>
+          </div>
+          <div class="music-pill-bar" id="music-builtin-subfilters" role="tablist" aria-label="Built-in moods"></div>
         </div>
 
         <div class="audio-track-list music-track-list" id="audio-track-list"></div>
 
         <!-- PRIVATE ON-DEVICE LOCAL FILES PANEL -->
         <div class="audio-local-panel hidden" id="audio-local-panel">
-          <div class="audio-local-head">
-            <div class="audio-local-meta">
-              <div class="audio-mixer-title">ON-DEVICE LIBRARY</div>
-              <div class="muted-xs" id="local-audio-hint">Stored privately offline · Excluded from JSON backups</div>
+          <div class="obs-banner">
+            <div class="obs-banner-meta">
+              <div class="obs-banner-title">ON-DEVICE LIBRARY</div>
+              <div class="obs-banner-sub" id="local-audio-hint">Stored privately offline · Excluded from JSON backups</div>
             </div>
-            <div class="row-actions audio-local-actions">
-              <button class="hairline-btn music-scope-shuffle-btn" id="local-audio-shuffle-btn" title="Shuffle all Local tracks">Shuffle</button>
-              <button class="hairline-btn" id="local-audio-import-btn">+ Import Audio</button>
+            <div class="obs-banner-actions">
+              <button type="button" class="obs-btn music-scope-shuffle-btn" id="local-audio-shuffle-btn" title="Shuffle all Local tracks">
+                <span class="obs-btn-icon" id="music-shuffle-local-icon" aria-hidden="true"></span>
+                <span>Shuffle</span>
+              </button>
+              <button type="button" class="obs-btn" id="local-audio-import-btn">+ Import Audio</button>
             </div>
             <input type="file" id="local-audio-input" accept="audio/*" multiple class="hidden" />
           </div>
-          <div class="playlist-tabs-bar" id="local-playlist-tabs"></div>
+          <div class="playlist-tabs-bar music-pill-bar" id="local-playlist-tabs"></div>
           <div class="playlist-manage-bar hidden" id="local-playlist-manage">
-            <span class="muted-xs" id="local-playlist-label">Playlist</span>
-            <div class="row-actions playlist-manage-actions">
-              <button class="hairline-btn playlist-scope-btn" id="local-pl-shuffle" title="Shuffle this playlist">Shuffle</button>
-              <button class="hairline-btn playlist-scope-btn" id="local-pl-loop" aria-pressed="false" title="Loop this playlist">Loop</button>
-              <button class="text-action muted" id="local-pl-rename">Rename</button>
-              <button class="text-action danger" id="local-pl-delete">Delete ×</button>
+            <span class="playlist-manage-title" id="local-playlist-label">Playlist</span>
+            <div class="playlist-manage-actions">
+              <button type="button" class="obs-btn obs-btn-xs playlist-scope-btn" id="local-pl-shuffle" title="Shuffle this playlist">Shuffle</button>
+              <button type="button" class="obs-btn obs-btn-xs playlist-scope-btn" id="local-pl-loop" aria-pressed="false" title="Loop this playlist">Loop</button>
+              <button type="button" class="obs-btn obs-btn-xs" id="local-pl-rename">Rename</button>
+              <button type="button" class="obs-btn obs-btn-xs obs-btn-danger" id="local-pl-delete">Delete ×</button>
             </div>
           </div>
           <div class="audio-local-status muted-xs hidden" id="local-audio-status"></div>
           <div class="audio-track-list music-track-list" id="local-track-list"></div>
         </div>
 
-        <!-- OPT-IN STREAM TAB PANEL (MOUNTS PERSISTENT #yt-persistent-host OVER #audio-stream-slot) -->
+        <!-- UNIFIED STREAM BROWSER PANEL (PLAYER & CHAPTERS LIVE IN LEFT NOW PLAYING CARD) -->
         <div class="audio-stream-panel music-stream-panel hidden" id="audio-stream-panel">
-          <!-- 1. URL INPUT BAR -->
           <div class="audio-stream-input-row">
-            <input type="url" class="embedded-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube URL..." autocomplete="off" spellcheck="false" />
-            <button class="hairline-btn" id="audio-stream-load">Load</button>
+            <div class="music-search-box stream-url-box">
+              <span class="music-input-icon" id="stream-url-icon" aria-hidden="true"></span>
+              <input type="url" class="music-search-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube URL..." autocomplete="off" spellcheck="false" />
+            </div>
+            <button type="button" class="obs-btn stream-load-btn" id="audio-stream-load">Load</button>
           </div>
           <div class="audio-stream-error-box hidden" id="audio-stream-error-box">
-            <div class="audio-stream-error-text muted-xs" id="audio-stream-error"></div>
-            <button class="audio-mini-ctrl" id="audio-stream-retry">Retry</button>
+            <div class="audio-stream-error-text" id="audio-stream-error"></div>
+            <button type="button" class="obs-btn obs-btn-xs" id="audio-stream-retry">Retry</button>
           </div>
 
-          <!-- 2. STREAM PLAYLISTS -->
-          <div class="stream-pl-section">
-            <div class="audio-stream-presets-head">
-              <span class="audio-stream-presets-label">STREAM PLAYLISTS</span>
-              <button class="playlist-tab-add" id="stream-pl-add-btn">+ Playlist</button>
-            </div>
-            <div class="playlist-tabs-bar hidden" id="stream-playlist-tabs"></div>
-            <div class="playlist-manage-bar hidden" id="stream-playlist-manage">
-              <span class="muted-xs" id="stream-playlist-label">Playlist</span>
-              <div class="row-actions">
-                <button class="audio-mini-ctrl hidden" id="stream-pl-add-current">+ Current</button>
-                <button class="text-action muted" id="stream-pl-rename">Rename</button>
-                <button class="text-action danger" id="stream-pl-delete">Delete ×</button>
-              </div>
-            </div>
-            <div class="stream-pl-items" id="stream-pl-items"></div>
+          <!-- Single-row playlist filter pills (All (N) + custom playlists + right-aligned + Playlist) -->
+          <div class="stream-filter-row">
+            <div class="playlist-tabs-bar music-pill-bar" id="stream-playlist-tabs"></div>
+            <button type="button" class="obs-btn obs-btn-xs stream-pl-add-btn" id="stream-pl-add-btn">+ Playlist</button>
           </div>
 
-          <!-- 3. ACTIVE VIDEO PLAYER (HEADER + 16:9 SLOT + SEEK SLIDER + CHAPTERS) -->
-          <div class="audio-stream-frame-wrap hidden" id="audio-stream-frame-wrap">
-            <div class="audio-stream-active-bar">
-              <span class="audio-mix-label" id="audio-stream-active-label">Stream active</span>
-              <div class="audio-stream-active-actions">
-                <button class="audio-mini-ctrl hidden" id="stream-btn-chapters">+ Chapters</button>
-                <button class="audio-mini-ctrl" id="stream-btn-ytui" title="Toggle native YouTube controls">YT UI</button>
-                <a class="hairline-btn hidden" id="audio-stream-open-ext" href="#" target="_blank" rel="noopener noreferrer">Open</a>
-                <button class="text-action muted" id="audio-stream-stop">Stop</button>
-              </div>
-            </div>
-            <!-- Empty visual anchor: #yt-persistent-host floats directly over this box without ever moving the iframe (Web PWA only) -->
-            <div class="audio-stream-aspect" id="audio-stream-slot"></div>
-
-            <!-- Native Android ad-free audio card (shown when NativeStream plugin is active; hides #audio-stream-slot) -->
-            <div class="native-stream-card hidden" id="native-stream-card">
-              <img class="native-stream-thumb hidden" id="native-stream-thumb" alt="" />
-              <div class="native-stream-meta">
-                <div class="native-stream-badge-row">
-                  <span class="native-stream-badge">NATIVE AUDIO · AD-FREE</span>
-                  <span class="native-stream-live hidden" id="native-stream-live">LIVE</span>
-                </div>
-                <div class="native-stream-title" id="native-stream-title">YouTube Audio</div>
-                <div class="native-stream-uploader" id="native-stream-uploader">Connecting...</div>
-              </div>
-            </div>
-
-            <!-- Inbuilt Duration & Seek Slider -->
-            <div class="stream-seek-bar" id="stream-seek-bar">
-              <input type="range" min="0" max="100" step="1" value="0" class="audio-slider" id="stream-seek-slider" aria-label="Stream seek" />
-              <div class="stream-seek-meta tabular">
-                <span id="stream-time-cur">0:00</span>
-                <span class="stream-live-badge hidden" id="stream-live-badge">LIVE</span>
-                <span id="stream-time-dur">0:00</span>
-              </div>
-            </div>
-
-            <!-- Parsed Clickable Chapters -->
-            <div class="stream-chapters-section hidden" id="stream-chapters-section">
-              <div class="stream-chapters-head">
-                <span class="audio-mixer-title">CHAPTERS <span class="muted-xs tabular" id="stream-chapters-count"></span></span>
-                <div class="row-actions">
-                  <button class="audio-mini-ctrl" id="stream-ch-prev" aria-label="Previous chapter">Prev</button>
-                  <button class="audio-mini-ctrl" id="stream-ch-next" aria-label="Next chapter">Next</button>
-                  <button class="audio-mini-ctrl hidden" id="stream-ch-reset-auto" title="Restore auto-extracted chapters">Reset Auto</button>
-                  <button class="audio-mini-ctrl" id="stream-ch-edit">Edit</button>
-                </div>
-              </div>
-              <div class="stream-chapters-list" id="stream-chapters-list"></div>
+          <div class="playlist-manage-bar hidden" id="stream-playlist-manage">
+            <span class="playlist-manage-title" id="stream-playlist-label">Playlist</span>
+            <div class="playlist-manage-actions">
+              <button type="button" class="obs-btn obs-btn-xs hidden" id="stream-pl-add-current">+ Current</button>
+              <button type="button" class="obs-btn obs-btn-xs" id="stream-pl-rename">Rename</button>
+              <button type="button" class="obs-btn obs-btn-xs obs-btn-danger" id="stream-pl-delete">Delete ×</button>
             </div>
           </div>
 
-          <!-- 4. RECOMMENDED STREAMS -->
-          <div class="audio-stream-presets-head stream-rec-head">
-            <span class="audio-stream-presets-label">RECOMMENDED STREAMS</span>
-            <button class="text-action muted hidden" id="stream-restore-presets">Restore defaults</button>
-          </div>
-          <div class="audio-stream-presets" id="audio-stream-presets"></div>
+          <div class="audio-track-list music-track-list stream-unified-list" id="audio-stream-list"></div>
 
-          <div class="muted-xs audio-stream-note">Nature &amp; Noise layers keep playing underneath.</div>
+          <div class="audio-stream-footer">
+            <span class="muted-xs">Nature &amp; Noise layers keep playing underneath.</span>
+            <button type="button" class="text-action muted hidden" id="stream-restore-presets">Restore defaults</button>
+          </div>
         </div>
       </section>
     </div>
@@ -489,7 +506,7 @@
 
       <div class="settings-row">
         <div class="settings-row-info">
-          <div class="settings-key" id="set-app-version">App cache (v18)</div>
+          <div class="settings-key" id="set-app-version">App cache (v22)</div>
           <div class="settings-sub" id="set-app-version-sub">Reload latest files without touching your study data</div>
         </div>
         <button class="text-action" id="btn-force-refresh">Force Refresh</button>
@@ -788,13 +805,13 @@
     </div>
   </div>
 
-  <script src="./icons.js?v=21"></script>
-  <script src="./db.js?v=21"></script>
-  <script src="./queue.js?v=21"></script>
-  <script src="./audio.js?v=21"></script>
-  <script src="./stats-day.js?v=21"></script>
-  <script src="./stats-macro.js?v=21"></script>
-  <script src="./stats-extra.js?v=21"></script>
-  <script src="./app.js?v=21"></script>
+  <script src="./icons.js?v=22"></script>
+  <script src="./db.js?v=22"></script>
+  <script src="./queue.js?v=22"></script>
+  <script src="./audio.js?v=22"></script>
+  <script src="./stats-day.js?v=22"></script>
+  <script src="./stats-macro.js?v=22"></script>
+  <script src="./stats-extra.js?v=22"></script>
+  <script src="./app.js?v=22"></script>
 </body>
 </html>

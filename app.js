@@ -17,6 +17,7 @@
 
   const ACTIVE_TIMER_KEY = 'focus_os_active_timer';
   const MAIN_VIEWS = ['events', 'timer', 'stats', 'music'];
+  const NAV_ORDER = ['events', 'timer', 'stats', 'music', 'settings'];
 
   let state = {
     view: 'events',
@@ -42,7 +43,7 @@
     dDayEventId: null,      // Currently displayed event on Timer (tap to cycle)
     expandedChecklists: {}, // eventId -> bool
     audioGenre: 'builtin',  // 'favorites' | 'builtin' | 'nature' | 'local' | 'stream'
-    builtinFilter: 'all',   // 'all' | 'midnight' | 'chillhop' | 'classical' | 'world' | 'ambient'
+    builtinFilter: 'all',   // 'all' | 'late-night' | 'warm' | 'quiet-focus'
     musicQuery: '',
     localTracksMeta: [],
     localAudioStatus: '',
@@ -51,10 +52,11 @@
     playbackQueue: window.FocusQueue
       ? window.FocusQueue.createEmptyQueue({ scope: 'single', shuffle: false, loopMode: 'off' })
       : { scope: 'single', playlistId: null, baseOrder: [], playOrder: [], currentIndex: -1, shuffle: false, loopMode: 'off' },
-    activeStreamPlaylistId: null,
+    activeStreamPlaylistId: 'all',
     streamChaptersMap: {},  // videoId -> [{ timeSec, title }] (user-saved overrides in IndexedDB)
     autoStreamChaptersMap: {}, // videoId -> [{ timeSec, title }] (auto-extracted by NativeStream)
     isScrubbingStream: false,
+    isScrubbingMusic: false,
     chaptersModalVideoId: null,
     chaptersModalTitle: '',
     plModalCtx: null,       // { kind: 'local'|'stream', mode: 'create'|'rename', id?, afterCreateAssignTrackId? }
@@ -333,6 +335,9 @@
           if (meta && meta.videoId && Array.isArray(meta.chapters) && meta.chapters.length > 0) {
             state.autoStreamChaptersMap[meta.videoId] = meta.chapters;
           }
+          if (meta && meta.videoId) {
+            rememberSavedStream(meta);
+          }
           if (state.view === 'music' || isAudioModalOpen()) {
             renderMusicView();
           }
@@ -432,8 +437,8 @@
     if (!Array.isArray(state.settings.savedStreams)) state.settings.savedStreams = [];
     if (!Array.isArray(state.settings.localPlaylists)) state.settings.localPlaylists = [];
     if (!Array.isArray(state.settings.streamPlaylists)) state.settings.streamPlaylists = [];
-    if (!state.activeStreamPlaylistId && state.settings.streamPlaylists.length > 0) {
-      state.activeStreamPlaylistId = state.settings.streamPlaylists[0].id;
+    if (!state.activeStreamPlaylistId) {
+      state.activeStreamPlaylistId = 'all';
     }
     if (!state.subjects.find((s) => s.id === state.settings.activeSubjectId) && state.subjects[0]) {
       state.settings.activeSubjectId = state.subjects[0].id;
@@ -441,7 +446,17 @@
   }
 
   function initIconsAndControls() {
-    $('btn-open-settings').innerHTML = FocusIcons.UI.gear;
+    if (window.FocusIcons && FocusIcons.UI) {
+      const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; };
+      setHtml('music-search-icon', FocusIcons.UI.search);
+      setHtml('stream-url-icon', FocusIcons.UI.link);
+      setHtml('music-master-icon', FocusIcons.UI.speaker);
+      setHtml('music-shuffle-all-icon', FocusIcons.UI.shuffle);
+      setHtml('music-shuffle-builtin-icon', FocusIcons.UI.shuffle);
+      setHtml('music-shuffle-local-icon', FocusIcons.UI.shuffle);
+      setHtml('music-np-local-fallback', renderMinimalGlyphPlate('local'));
+      setHtml('music-np-stream-thumb-fallback', renderMinimalGlyphPlate('stream'));
+    }
     const sel = $('set-reset-hour');
     sel.innerHTML = '';
     for (let h = 0; h < 24; h++) {
@@ -508,8 +523,8 @@
     if (viewName === state.view) return;
     if (state.zenMode && viewName !== 'timer') setZenMode(false);
 
-    const oldIdx = MAIN_VIEWS.indexOf(state.view);
-    const newIdx = MAIN_VIEWS.indexOf(viewName);
+    const oldIdx = NAV_ORDER.indexOf(state.view);
+    const newIdx = NAV_ORDER.indexOf(viewName);
     const dirClass = (oldIdx !== -1 && newIdx !== -1)
       ? (newIdx > oldIdx ? 'slide-from-right' : 'slide-from-left')
       : null;
@@ -530,9 +545,11 @@
     }
 
     document.querySelectorAll('.nav-tab').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.view === viewName);
+      const isActive = btn.dataset.view === viewName;
+      btn.classList.toggle('active', isActive);
+      if (isActive) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
     });
-    $('btn-open-settings').classList.toggle('active', viewName === 'settings');
 
     window.scrollTo(0, 0);
 
@@ -1429,11 +1446,10 @@
 
     const st = FocusAudio.getState();
     const inMusicSurface = (state.view === 'music' || isAudioModalOpen());
-    const inStreamTab = inMusicSurface && state.audioGenre === 'stream' && !(state.musicQuery || '').trim();
     const slot = $('audio-stream-slot');
-    const frameWrap = $('audio-stream-frame-wrap');
+    const mediaBox = $('music-np-stream-media');
     const show = Boolean(
-      st.stream && st.stream.active && inStreamTab && slot && frameWrap && !frameWrap.classList.contains('hidden')
+      st.stream && st.stream.active && inMusicSurface && slot && mediaBox && !mediaBox.classList.contains('hidden')
     );
 
     if (!show) {
@@ -1458,7 +1474,8 @@
     let clipRight = Math.min(window.innerWidth, r.right);
 
     const clipAncestors = [
-      $('audio-stream-panel'),
+      $('music-np-card'),
+      document.querySelector('#music-layout-root .music-left-col'),
       isAudioModalOpen() ? $('audio-modal-body') : null,
       !isAudioModalOpen() ? $('main-topbar') : null
     ];
@@ -1503,8 +1520,9 @@
     host.style.height = `${r.height}px`;
     host.style.opacity = '1';
     host.style.pointerEvents = 'auto';
-    host.style.clipPath = `inset(${insetTop}px ${insetRight}px ${insetBottom}px ${insetLeft}px)`;
-    host.style.zIndex = isAudioModalOpen() ? '160' : '25';
+    host.style.borderRadius = '10px';
+    host.style.clipPath = `inset(${insetTop}px ${insetRight}px ${insetBottom}px ${insetLeft}px round 10px)`;
+    host.style.zIndex = isAudioModalOpen() ? '160' : '15';
     host.setAttribute('aria-hidden', 'false');
   }
 
@@ -1995,6 +2013,7 @@
       const inp = $('audio-stream-url');
       if (inp) inp.value = info.url;
       state.settings.lastStreamUrl = info.url;
+      rememberSavedStream(info);
       await FocusDB.saveSettings(state.settings);
     }
     if (info.videoId && FocusDB.getStreamChapters && !state.streamChaptersMap[info.videoId]) {
@@ -2160,19 +2179,377 @@
     return `${m}:${String(r).padStart(2, '0')}`;
   }
 
+  // ---------- V22 OBSIDIAN MUSIC HELPERS: VIBES, PLATES, GLOW & SLIDER FILL ----------
+  const BUILTIN_VIBES = [
+    { id: 'late-night',  label: 'Late Night' },
+    { id: 'warm',        label: 'Warm' },
+    { id: 'quiet-focus', label: 'Quiet Focus' }
+  ];
+
+  const BUILTIN_TRACK_META = {
+    rainy_rhodes:            { vibe: 'warm',        motif: 'rain',     accent: '#B49A78' },
+    coffeehouse_jazz:        { vibe: 'warm',        motif: 'vinyl',    accent: '#C49A6C' },
+    nocturne_cm:             { vibe: 'late-night',  motif: 'crescent', accent: '#8FA2C2' },
+    nylon_study:             { vibe: 'warm',        motif: 'strings',  accent: '#B9987A' },
+    nordic_harp:             { vibe: 'quiet-focus', motif: 'horizon',  accent: '#8AB0BC' },
+    submerged_horizon:       { vibe: 'quiet-focus', motif: 'ripple',   accent: '#6F8FAF' },
+    tibetan_resonance:       { vibe: 'quiet-focus', motif: 'bowl',     accent: '#A89B84' },
+    midnight_window_rain:    { vibe: 'late-night',  motif: 'window',   accent: '#7D95B2' },
+    midnight_blue_margin:    { vibe: 'warm',        motif: 'grid',     accent: '#7B93B8' },
+    midnight_quiet_balcony:  { vibe: 'late-night',  motif: 'lantern',  accent: '#B6A080' },
+    midnight_fog_glass:      { vibe: 'late-night',  motif: 'rain',     accent: '#8A96A3' },
+    midnight_neon_puddle:    { vibe: 'late-night',  motif: 'ripple',   accent: '#9A8AB8' },
+    midnight_graph_paper:    { vibe: 'quiet-focus', motif: 'grid',     accent: '#89A19B' },
+    midnight_coffee_ring:    { vibe: 'warm',        motif: 'lamp',     accent: '#C29D72' },
+    midnight_rooftop_breeze: { vibe: 'late-night',  motif: 'horizon',  accent: '#8CA3BC' }
+  };
+
+  function getBuiltinMeta(track) {
+    if (!track) return { vibe: 'quiet-focus', label: 'Quiet Focus', motif: 'vinyl', accent: '#94A3B8' };
+    const mapped = BUILTIN_TRACK_META[track.id];
+    if (mapped) {
+      const vibeObj = BUILTIN_VIBES.find((v) => v.id === mapped.vibe);
+      return { ...mapped, label: vibeObj ? vibeObj.label : 'Quiet Focus' };
+    }
+    let vibe = 'quiet-focus';
+    if (track.genre === 'midnight') vibe = 'late-night';
+    else if (track.genre === 'chillhop' || track.genre === 'world') vibe = 'warm';
+    const vibeObj = BUILTIN_VIBES.find((v) => v.id === vibe);
+    return { vibe, label: vibeObj ? vibeObj.label : 'Quiet Focus', motif: 'vinyl', accent: '#94A3B8' };
+  }
+
+  function renderEqBars(isPlaying) {
+    return `<span class="eq-bars ${isPlaying ? 'active' : ''}" aria-hidden="true"><i></i><i></i><i></i></span>`;
+  }
+
+  function renderMotifSvg(motif, accent) {
+    const stroke = accent || '#B4B4BE';
+    const faint = 'rgba(255,255,255,0.28)';
+    switch (motif) {
+      case 'lamp':
+        return `<svg class="atm-plate-svg" viewBox="0 0 120 120" fill="none">
+          <circle cx="60" cy="48" r="34" stroke="${stroke}" stroke-opacity="0.34" stroke-width="1.0"/>
+          <path d="M44 46 C44 35 76 35 76 46 L70 50 L50 50 Z" stroke="rgba(255,255,255,0.72)" stroke-width="1.2"/>
+          <line x1="60" y1="22" x2="60" y2="35" stroke="rgba(255,255,255,0.46)" stroke-width="1.0"/>
+          <line x1="50" y1="50" x2="34" y2="86" stroke="${stroke}" stroke-opacity="0.52" stroke-width="1.0"/>
+          <line x1="70" y1="50" x2="86" y2="86" stroke="${stroke}" stroke-opacity="0.52" stroke-width="1.0"/>
+          <line x1="22" y1="86" x2="98" y2="86" stroke="${faint}" stroke-width="1.0"/>
+        </svg>`;
+      case 'lantern':
+        return `<svg class="atm-plate-svg" viewBox="0 0 120 120" fill="none">
+          <circle cx="60" cy="58" r="28" stroke="${stroke}" stroke-opacity="0.38" stroke-width="1.0"/>
+          <circle cx="60" cy="58" r="18" stroke="${stroke}" stroke-opacity="0.58" stroke-width="1.0"/>
+          <rect x="52" y="47" width="16" height="22" rx="4" stroke="rgba(255,255,255,0.72)" stroke-width="1.2"/>
+          <line x1="60" y1="24" x2="60" y2="47" stroke="${faint}" stroke-width="1.0"/>
+          <circle cx="60" cy="58" r="3.4" fill="${stroke}" fill-opacity="0.82"/>
+        </svg>`;
+      case 'rain':
+        return `<svg class="atm-plate-svg" viewBox="0 0 120 120" fill="none">
+          <line x1="30" y1="28" x2="22" y2="52" stroke="${stroke}" stroke-opacity="0.68" stroke-width="1.2"/>
+          <line x1="48" y1="22" x2="38" y2="58" stroke="rgba(255,255,255,0.46)" stroke-width="1.0"/>
+          <line x1="68" y1="30" x2="58" y2="68" stroke="${stroke}" stroke-opacity="0.76" stroke-width="1.2"/>
+          <line x1="88" y1="24" x2="78" y2="54" stroke="rgba(255,255,255,0.42)" stroke-width="1.0"/>
+          <line x1="42" y1="68" x2="34" y2="90" stroke="rgba(255,255,255,0.38)" stroke-width="1.0"/>
+          <line x1="76" y1="64" x2="68" y2="92" stroke="${stroke}" stroke-opacity="0.56" stroke-width="1.1"/>
+          <line x1="20" y1="92" x2="100" y2="92" stroke="${faint}" stroke-width="1.0"/>
+        </svg>`;
+      case 'window':
+        return `<svg class="atm-plate-svg" viewBox="0 0 120 120" fill="none">
+          <rect x="30" y="26" width="60" height="66" rx="2" stroke="rgba(255,255,255,0.52)" stroke-width="1.2"/>
+          <line x1="60" y1="26" x2="60" y2="92" stroke="${faint}" stroke-width="1.0"/>
+          <line x1="30" y1="59" x2="90" y2="59" stroke="${faint}" stroke-width="1.0"/>
+          <line x1="42" y1="34" x2="36" y2="52" stroke="${stroke}" stroke-opacity="0.72" stroke-width="1.2"/>
+          <line x1="78" y1="38" x2="71" y2="55" stroke="${stroke}" stroke-opacity="0.58" stroke-width="1.1"/>
+          <line x1="52" y1="66" x2="45" y2="85" stroke="${stroke}" stroke-opacity="0.62" stroke-width="1.1"/>
+        </svg>`;
+      case 'crescent':
+        return `<svg class="atm-plate-svg" viewBox="0 0 120 120" fill="none">
+          <path d="M68 32 A22 22 0 1 0 82 68 A17 17 0 1 1 68 32 Z" stroke="${stroke}" stroke-opacity="0.82" stroke-width="1.2"/>
+          <line x1="18" y1="84" x2="102" y2="84" stroke="${faint}" stroke-width="1.0"/>
+          <line x1="30" y1="90" x2="90" y2="90" stroke="${stroke}" stroke-opacity="0.34" stroke-width="0.9"/>
+        </svg>`;
+      case 'horizon':
+        return `<svg class="atm-plate-svg" viewBox="0 0 120 120" fill="none">
+          <path d="M36 66 A24 24 0 0 1 84 66" stroke="${stroke}" stroke-opacity="0.74" stroke-width="1.2"/>
+          <line x1="18" y1="66" x2="102" y2="66" stroke="rgba(255,255,255,0.5)" stroke-width="1.0"/>
+          <line x1="28" y1="74" x2="92" y2="74" stroke="${stroke}" stroke-opacity="0.42" stroke-width="1.0"/>
+          <line x1="40" y1="82" x2="80" y2="82" stroke="${faint}" stroke-width="0.9"/>
+        </svg>`;
+      case 'strings':
+        return `<svg class="atm-plate-svg" viewBox="0 0 120 120" fill="none">
+          <circle cx="60" cy="60" r="24" stroke="${stroke}" stroke-opacity="0.52" stroke-width="1.1"/>
+          <line x1="51" y1="22" x2="51" y2="98" stroke="rgba(255,255,255,0.44)" stroke-width="1.0"/>
+          <line x1="57" y1="22" x2="57" y2="98" stroke="${stroke}" stroke-opacity="0.68" stroke-width="1.0"/>
+          <line x1="63" y1="22" x2="63" y2="98" stroke="rgba(255,255,255,0.44)" stroke-width="1.0"/>
+          <line x1="69" y1="22" x2="69" y2="98" stroke="${faint}" stroke-width="1.0"/>
+        </svg>`;
+      case 'ripple':
+        return `<svg class="atm-plate-svg" viewBox="0 0 120 120" fill="none">
+          <ellipse cx="60" cy="60" rx="38" ry="14" stroke="${faint}" stroke-width="1.0"/>
+          <ellipse cx="60" cy="60" rx="26" ry="9.5" stroke="${stroke}" stroke-opacity="0.64" stroke-width="1.1"/>
+          <ellipse cx="60" cy="60" rx="13" ry="4.8" stroke="rgba(255,255,255,0.72)" stroke-width="1.2"/>
+        </svg>`;
+      case 'bowl':
+        return `<svg class="atm-plate-svg" viewBox="0 0 120 120" fill="none">
+          <path d="M32 58 C32 78 44 86 60 86 C76 86 88 78 88 58" stroke="rgba(255,255,255,0.66)" stroke-width="1.2"/>
+          <ellipse cx="60" cy="58" rx="28" ry="7" stroke="${stroke}" stroke-opacity="0.72" stroke-width="1.1"/>
+          <circle cx="60" cy="40" r="10" stroke="${stroke}" stroke-opacity="0.38" stroke-width="0.9"/>
+        </svg>`;
+      case 'grid':
+        return `<svg class="atm-plate-svg" viewBox="0 0 120 120" fill="none">
+          <rect x="30" y="30" width="60" height="60" stroke="${faint}" stroke-width="1.0"/>
+          <line x1="50" y1="30" x2="50" y2="90" stroke="${faint}" stroke-width="0.8"/>
+          <line x1="70" y1="30" x2="70" y2="90" stroke="${faint}" stroke-width="0.8"/>
+          <line x1="30" y1="50" x2="90" y2="50" stroke="${faint}" stroke-width="0.8"/>
+          <line x1="30" y1="70" x2="90" y2="70" stroke="${faint}" stroke-width="0.8"/>
+          <circle cx="70" cy="50" r="4.5" stroke="${stroke}" stroke-opacity="0.85" stroke-width="1.3"/>
+        </svg>`;
+      case 'vinyl':
+      default:
+        return `<svg class="atm-plate-svg" viewBox="0 0 120 120" fill="none">
+          <circle cx="60" cy="58" r="34" stroke="${faint}" stroke-width="1.0"/>
+          <circle cx="60" cy="58" r="24" stroke="${stroke}" stroke-opacity="0.5" stroke-width="1.0"/>
+          <circle cx="60" cy="58" r="14" stroke="rgba(255,255,255,0.62)" stroke-width="1.1"/>
+          <circle cx="60" cy="58" r="3" fill="${stroke}" fill-opacity="0.85"/>
+        </svg>`;
+    }
+  }
+
+  function renderAtmosphericPlate(track, idx, total, isPlaying, mini = false) {
+    const meta = getBuiltinMeta(track);
+    if (mini) {
+      return renderMotifSvg(meta.motif, meta.accent);
+    }
+    const idxLabel = `${String(idx + 1).padStart(2, '0')} / ${String(Math.max(1, total)).padStart(2, '0')}`;
+    return `
+      ${renderMotifSvg(meta.motif, meta.accent)}
+      <div class="atm-plate-top">
+        <span class="atm-plate-idx tabular">${idxLabel}</span>
+        ${renderEqBars(isPlaying)}
+      </div>
+      <div class="atm-plate-meta">
+        <span>${escapeHtml(meta.label)}</span>
+        <span>OPUS</span>
+      </div>
+    `;
+  }
+
+  function renderNaturePlateMini(trackId) {
+    const stroke = '#8A9AA8';
+    const faint = 'rgba(255,255,255,0.22)';
+    if (trackId && trackId.includes('ocean')) {
+      return `<svg viewBox="0 0 36 36" fill="none"><path d="M5 17 C10 13 14 21 18 17 C22 13 26 21 31 17" stroke="${stroke}" stroke-width="1.2"/><path d="M7 22 C11 19 14 25 18 22 C22 19 25 25 29 22" stroke="${faint}" stroke-width="1"/></svg>`;
+    }
+    if (trackId && trackId.includes('wind')) {
+      return `<svg viewBox="0 0 36 36" fill="none"><path d="M6 15 H22 A3 3 0 1 0 19 12" stroke="${stroke}" stroke-width="1.2" stroke-linecap="round"/><path d="M6 21 H26 A2.5 2.5 0 1 1 23.5 23.5" stroke="${faint}" stroke-width="1.1" stroke-linecap="round"/></svg>`;
+    }
+    if (trackId && trackId.includes('noise')) {
+      return `<svg viewBox="0 0 36 36" fill="none"><line x1="9" y1="13" x2="9" y2="23" stroke="${faint}" stroke-width="1.3"/><line x1="14" y1="9" x2="14" y2="27" stroke="${stroke}" stroke-width="1.3"/><line x1="19" y1="14" x2="19" y2="22" stroke="${faint}" stroke-width="1.3"/><line x1="24" y1="10" x2="24" y2="26" stroke="${stroke}" stroke-width="1.3"/><line x1="28" y1="15" x2="28" y2="21" stroke="${faint}" stroke-width="1.3"/></svg>`;
+    }
+    return `<svg viewBox="0 0 36 36" fill="none"><line x1="12" y1="11" x2="9" y2="21" stroke="${stroke}" stroke-width="1.2" stroke-linecap="round"/><line x1="20" y1="9" x2="16" y2="25" stroke="${faint}" stroke-width="1.2" stroke-linecap="round"/><line x1="27" y1="13" x2="24" y2="23" stroke="${stroke}" stroke-width="1.2" stroke-linecap="round"/></svg>`;
+  }
+
+  function renderMinimalGlyphPlate(kind) {
+    const icon = kind === 'stream'
+      ? (window.FocusIcons?.UI?.radio || '')
+      : (window.FocusIcons?.UI?.musicNote || '');
+    return `
+      <svg class="atm-plate-svg" viewBox="0 0 120 120" fill="none">
+        <circle cx="60" cy="60" r="34" stroke="rgba(255,255,255,0.1)" stroke-width="0.8"/>
+        <circle cx="60" cy="60" r="20" stroke="rgba(255,255,255,0.16)" stroke-width="0.8"/>
+      </svg>
+      <span style="position:absolute;color:rgba(228,228,231,0.52);display:flex;">${icon}</span>
+    `;
+  }
+
+  const dominantColorCache = new Map();
+  let lastGlowKey = '';
+
+  function setAmbientGlowColor(hexOrRgb, opacityVal = 0.068) {
+    const glow = $('music-np-glow');
+    if (!glow) return;
+    glow.style.backgroundColor = hexOrRgb || '#A1A1AA';
+    glow.style.opacity = String(opacityVal);
+  }
+
+  function extractDominantGlowColor(imgUrl, fallbackHex = '#94A3B8') {
+    if (!imgUrl) {
+      lastGlowKey = fallbackHex;
+      setAmbientGlowColor(fallbackHex, 0.065);
+      return;
+    }
+    if (dominantColorCache.has(imgUrl)) {
+      const col = dominantColorCache.get(imgUrl);
+      lastGlowKey = imgUrl;
+      setAmbientGlowColor(col, 0.072);
+      return;
+    }
+    if (lastGlowKey === imgUrl) return;
+    lastGlowKey = imgUrl;
+    setAmbientGlowColor(fallbackHex, 0.06);
+
+    try {
+      const probe = new Image();
+      if (/^https?:\/\//i.test(imgUrl) && !imgUrl.startsWith(window.location.origin)) {
+        probe.crossOrigin = 'anonymous';
+      }
+      probe.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = 16;
+          c.height = 16;
+          const g = c.getContext('2d', { willReadFrequently: true });
+          g.drawImage(probe, 0, 0, 16, 16);
+          const data = g.getImageData(0, 0, 16, 16).data;
+          let r = 0, gr = 0, b = 0, count = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
+            if (lum < 22 || lum > 235) continue;
+            r += data[i]; gr += data[i + 1]; b += data[i + 2]; count++;
+          }
+          if (count > 0) {
+            const rgb = `rgb(${Math.round(r / count)}, ${Math.round(gr / count)}, ${Math.round(b / count)})`;
+            dominantColorCache.set(imgUrl, rgb);
+            if (lastGlowKey === imgUrl) setAmbientGlowColor(rgb, 0.075);
+          }
+        } catch (_) {
+          dominantColorCache.set(imgUrl, fallbackHex);
+        }
+      };
+      probe.onerror = () => {
+        dominantColorCache.set(imgUrl, fallbackHex);
+      };
+      probe.src = imgUrl;
+    } catch (_) {
+      dominantColorCache.set(imgUrl, fallbackHex);
+    }
+  }
+
+  function syncSliderFill(sliderEl) {
+    if (!sliderEl) return;
+    const min = Number(sliderEl.min) || 0;
+    const max = Number(sliderEl.max) || 100;
+    const val = Number(sliderEl.value) || 0;
+    const pct = max > min ? Math.min(100, Math.max(0, ((val - min) / (max - min)) * 100)) : 0;
+    sliderEl.style.setProperty('--slider-pct', `${pct.toFixed(1)}%`);
+  }
+
+  function getStreamThumbUrl(videoId, explicitUrl = '') {
+    if (explicitUrl) return explicitUrl;
+    if (videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+      return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+    }
+    return '';
+  }
+
+  function getUnifiedStreams() {
+    const dismissed = new Set(state.settings.dismissedStreamPresets || []);
+    const seen = new Set();
+    const out = [];
+
+    const addUnique = (entry) => {
+      if (!entry) return;
+      const key = entry.videoId ? `v:${entry.videoId}` : (entry.url ? `u:${entry.url}` : `id:${entry.id}`);
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(entry);
+    };
+
+    (FocusAudio.STREAM_PRESETS || [])
+      .filter((p) => !dismissed.has(p.id))
+      .forEach((p) => addUnique({
+        id: p.id,
+        kind: 'preset',
+        videoId: p.videoId || null,
+        playlistId: p.playlistId || null,
+        channelId: p.channelId || null,
+        title: p.name,
+        sub: p.sub || 'YouTube',
+        url: p.url || (p.videoId ? `https://www.youtube.com/watch?v=${p.videoId}` : ''),
+        isLive: Boolean(p.isLive)
+      }));
+
+    (state.settings.savedStreams || []).forEach((s) => addUnique({
+      id: s.id || `ss_${s.videoId || Date.now()}`,
+      kind: 'saved',
+      videoId: s.videoId || null,
+      playlistId: s.playlistId || null,
+      channelId: s.channelId || null,
+      title: s.title || s.name || 'YouTube Stream',
+      sub: s.sub || (s.isLive ? 'Live stream · YouTube' : 'Saved stream · YouTube'),
+      url: s.url || (s.videoId ? `https://www.youtube.com/watch?v=${s.videoId}` : ''),
+      isLive: Boolean(s.isLive)
+    }));
+
+    (state.settings.streamPlaylists || []).forEach((pl) => {
+      (pl.items || []).forEach((it) => addUnique({
+        id: it.id,
+        kind: 'playlist-item',
+        videoId: it.videoId || null,
+        playlistId: it.playlistId || null,
+        channelId: it.channelId || null,
+        title: it.title || 'YouTube Stream',
+        sub: it.isLive ? 'Live stream · YouTube' : 'Saved mix · YouTube',
+        url: it.url || (it.videoId ? `https://www.youtube.com/watch?v=${it.videoId}` : ''),
+        isLive: Boolean(it.isLive)
+      }));
+    });
+
+    return out;
+  }
+
+  function rememberSavedStream(info) {
+    if (!info || (!info.videoId && !info.url)) return;
+    const isPreset = (FocusAudio.STREAM_PRESETS || []).some(
+      (p) => (info.videoId && p.videoId === info.videoId) || (info.url && p.url === info.url)
+    );
+    if (isPreset) return;
+    if (!Array.isArray(state.settings.savedStreams)) state.settings.savedStreams = [];
+    const existing = state.settings.savedStreams.find(
+      (s) => (info.videoId && s.videoId === info.videoId) || (info.url && s.url === info.url)
+    );
+    if (existing) {
+      if (info.title && existing.title === 'YouTube Stream') existing.title = info.title;
+      return;
+    }
+    state.settings.savedStreams.push({
+      id: `ss_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      videoId: info.videoId || null,
+      playlistId: info.playlistId || null,
+      channelId: info.channelId || null,
+      title: info.title || info.label || 'YouTube Stream',
+      sub: info.uploader ? `${info.uploader} · YouTube` : (info.isLive ? 'Live stream · YouTube' : 'Saved stream · YouTube'),
+      url: info.url || (info.videoId ? `https://www.youtube.com/watch?v=${info.videoId}` : ''),
+      isLive: Boolean(info.isLive)
+    });
+    FocusDB.saveSettings(state.settings).catch(() => {});
+  }
+
   function updateMusicProgress(prog) {
     if (!window.FocusAudio) return;
     const p = prog || FocusAudio.getProgress();
-    const fill = $('music-progress-fill');
-    const track = $('music-progress-track');
+    const slider = $('music-progress-slider');
     const curEl = $('music-time-cur');
     const durEl = $('music-time-dur');
-    if (!fill || !track || !curEl || !durEl) return;
+    const liveBadge = $('stream-live-badge');
+    if (!curEl || !durEl) return;
+
     const pct = Math.min(100, Math.max(0, p.pct || 0));
-    fill.style.width = `${pct.toFixed(1)}%`;
-    track.setAttribute('aria-valuenow', String(Math.round(pct)));
-    curEl.textContent = fmtMinSec(p.currentTime);
-    durEl.textContent = p.isLive ? 'LIVE' : fmtMinSec(p.duration);
+    const isLive = Boolean(p.isLive);
+    if (liveBadge) liveBadge.classList.toggle('hidden', !isLive || !FocusAudio.getState().stream.active);
+
+    if (slider) {
+      const canSeek = !isLive && Number(p.duration) > 0;
+      slider.disabled = !canSeek;
+      if (!state.isScrubbingMusic) {
+        slider.value = canSeek ? String(Math.round((pct / 100) * 1000)) : '0';
+        syncSliderFill(slider);
+      }
+    }
+    if (!state.isScrubbingMusic) {
+      curEl.textContent = fmtMinSec(p.currentTime);
+    }
+    durEl.textContent = isLive ? 'LIVE' : fmtMinSec(p.duration);
   }
 
   function getActiveChapterIndex(chapters, currentTime) {
@@ -2188,31 +2565,8 @@
   function updateStreamProgressUi(sp) {
     if (!window.FocusAudio) return;
     const p = sp || FocusAudio.getStreamProgress();
-    const slider = $('stream-seek-slider');
-    const curEl = $('stream-time-cur');
-    const durEl = $('stream-time-dur');
-    const liveBadge = $('stream-live-badge');
-    if (!slider || !curEl || !durEl || !liveBadge) return;
-
     if (!p.active) return;
-    if (p.isLive || p.duration <= 0) {
-      slider.disabled = true;
-      slider.value = 0;
-      liveBadge.classList.remove('hidden');
-      curEl.textContent = fmtMinSec(p.currentTime);
-      durEl.textContent = 'LIVE';
-    } else {
-      slider.disabled = false;
-      liveBadge.classList.add('hidden');
-      slider.max = String(Math.floor(p.duration));
-      if (!state.isScrubbingStream) {
-        slider.value = String(Math.min(Math.floor(p.duration), Math.floor(p.currentTime)));
-        curEl.textContent = fmtMinSec(p.currentTime);
-      }
-      durEl.textContent = fmtMinSec(p.duration);
-    }
 
-    // Also mirror onto Now Playing hairline progress bar
     updateMusicProgress({
       currentTime: p.currentTime,
       duration: p.duration,
@@ -2220,7 +2574,7 @@
       isLive: p.isLive
     });
 
-    // Live-highlight active chapter & update Now Playing chapter subtitle without re-rendering list
+    // Live-highlight active chapter & update Now Playing subtitle without re-rendering list
     const st = FocusAudio.getState();
     const vid = st.stream && st.stream.videoId;
     const chapters = getEffectiveStreamChapters(vid);
@@ -2231,7 +2585,9 @@
       });
       const subEl = $('music-np-sub');
       if (subEl && st.stream && st.stream.active && activeIdx >= 0 && chapters[activeIdx]) {
-        subEl.textContent = `${chapters[activeIdx].title} · ${st.stream.title || 'Stream'}`;
+        const chTitle = chapters[activeIdx].title;
+        const chan = st.stream.uploader || 'YouTube';
+        subEl.textContent = `${chan} · ${chTitle}`;
       }
     }
   }
@@ -2244,6 +2600,46 @@
     return names.join(' + ') || 'Custom Mix';
   }
 
+  function renderEmbeddedChapters(activeStream) {
+    const wrap = $('music-np-chapters-wrap');
+    const chSec = $('stream-chapters-section');
+    const emptyBar = $('stream-chapters-empty-bar');
+    const chResetBtn = $('stream-ch-reset-auto');
+    if (!wrap || !chSec || !emptyBar) return;
+
+    if (!activeStream || !activeStream.videoId) {
+      wrap.classList.add('hidden');
+      chSec.classList.add('hidden');
+      emptyBar.classList.add('hidden');
+      return;
+    }
+
+    const vid = activeStream.videoId;
+    const chapters = getEffectiveStreamChapters(vid);
+    const hasAuto = Boolean(Array.isArray(state.autoStreamChaptersMap[vid]) && state.autoStreamChaptersMap[vid].length > 0);
+    const hasCustom = hasCustomStreamChapters(vid);
+
+    wrap.classList.remove('hidden');
+    if (chResetBtn) chResetBtn.classList.toggle('hidden', !(hasCustom && hasAuto));
+
+    if (chapters.length === 0) {
+      chSec.classList.add('hidden');
+      emptyBar.classList.remove('hidden');
+    } else {
+      emptyBar.classList.add('hidden');
+      chSec.classList.remove('hidden');
+      $('stream-chapters-count').textContent = `(${chapters.length})`;
+      const activeIdx = getActiveChapterIndex(chapters, activeStream.currentTime || 0);
+      $('stream-chapters-list').innerHTML = chapters.map((ch, idx) => `
+        <button type="button" class="stream-chapter-row ${idx === activeIdx ? 'active' : ''}" data-seek-chapter="${ch.timeSec}">
+          <span class="chapter-active-dot" aria-hidden="true"></span>
+          <span class="stream-chapter-time tabular">${fmtMinSec(ch.timeSec)}</span>
+          <span class="stream-chapter-title">${escapeHtml(ch.title)}</span>
+        </button>
+      `).join('');
+    }
+  }
+
   function renderStreamPanel() {
     const st = FocusAudio.getState();
     const errorBox = $('audio-stream-error-box');
@@ -2253,161 +2649,94 @@
     if (errorBox) errorBox.classList.toggle('hidden', !errText);
 
     const urlInput = $('audio-stream-url');
-    if (document.activeElement !== urlInput && !urlInput.value && state.settings.lastStreamUrl) {
+    if (urlInput && document.activeElement !== urlInput && !urlInput.value && state.settings.lastStreamUrl) {
       urlInput.value = state.settings.lastStreamUrl;
     }
 
-    const frameWrap = $('audio-stream-frame-wrap');
-    const slotEl = $('audio-stream-slot');
-    const nativeCard = $('native-stream-card');
-    const nativeThumb = $('native-stream-thumb');
-    const nativeLive = $('native-stream-live');
-    const nativeTitle = $('native-stream-title');
-    const nativeUploader = $('native-stream-uploader');
-    const ytUiBtn = $('stream-btn-ytui');
-    const extBtn = $('audio-stream-open-ext');
-    const chBtn = $('stream-btn-chapters');
-    const chSec = $('stream-chapters-section');
-    const chResetBtn = $('stream-ch-reset-auto');
     const activeStream = st.stream && st.stream.active ? st.stream : null;
-    const nativeMode = isNativeStreamMode();
-
-    if (slotEl) slotEl.classList.toggle('hidden', nativeMode);
-    if (nativeCard) nativeCard.classList.toggle('hidden', !nativeMode || !activeStream);
-    if (ytUiBtn) ytUiBtn.classList.toggle('hidden', nativeMode);
-
-    if (activeStream) {
-      frameWrap.classList.remove('hidden');
-      $('audio-stream-active-label').textContent = activeStream.title || 'Stream active';
-      if (nativeMode && nativeCard) {
-        if (nativeTitle) nativeTitle.textContent = activeStream.title || 'YouTube Audio';
-        if (nativeUploader) {
-          nativeUploader.textContent = activeStream.loading
-            ? 'Extracting ad-free audio stream...'
-            : (activeStream.uploader || 'YouTube');
-        }
-        if (nativeLive) {
-          nativeLive.classList.toggle('hidden', !activeStream.isLive);
-        }
-        if (nativeThumb) {
-          if (activeStream.thumbnailUrl) {
-            if (nativeThumb.getAttribute('src') !== activeStream.thumbnailUrl) {
-              nativeThumb.setAttribute('src', activeStream.thumbnailUrl);
-            }
-            nativeThumb.classList.remove('hidden');
-          } else {
-            nativeThumb.removeAttribute('src');
-            nativeThumb.classList.add('hidden');
-          }
-        }
-      }
-      if (extBtn) {
-        extBtn.href = activeStream.url || '#';
-        extBtn.classList.toggle('hidden', !activeStream.url);
-      }
-      const vid = activeStream.videoId;
-      const chapters = getEffectiveStreamChapters(vid);
-      const hasAuto = Boolean(vid && Array.isArray(state.autoStreamChaptersMap[vid]) && state.autoStreamChaptersMap[vid].length > 0);
-      const hasCustom = hasCustomStreamChapters(vid);
-      if (chBtn) {
-        chBtn.classList.toggle('hidden', !vid);
-        chBtn.textContent = chapters.length > 0 ? `Chapters (${chapters.length})` : '+ Chapters';
-      }
-      if (chResetBtn) {
-        chResetBtn.classList.toggle('hidden', !(hasCustom && hasAuto));
-      }
-      if (chSec) {
-        chSec.classList.toggle('hidden', chapters.length === 0);
-        if (chapters.length > 0) {
-          $('stream-chapters-count').textContent = `(${chapters.length})`;
-          const activeIdx = getActiveChapterIndex(chapters, activeStream.currentTime || 0);
-          $('stream-chapters-list').innerHTML = chapters.map((ch, idx) => `
-            <button class="stream-chapter-row ${idx === activeIdx ? 'active' : ''}" data-seek-chapter="${ch.timeSec}">
-              <span class="stream-chapter-time tabular">${fmtMinSec(ch.timeSec)}</span>
-              <span class="stream-chapter-title">${escapeHtml(ch.title)}</span>
-            </button>
-          `).join('');
-        }
-      }
-      updateStreamProgressUi();
-    } else {
-      frameWrap.classList.add('hidden');
-      if (extBtn) extBtn.classList.add('hidden');
-      if (chBtn) chBtn.classList.add('hidden');
-      if (chResetBtn) chResetBtn.classList.add('hidden');
-      if (chSec) chSec.classList.add('hidden');
-    }
-
-    // Recommended presets with persistent × dismissal + Restore defaults
     const dismissed = new Set(state.settings.dismissedStreamPresets || []);
-    const visiblePresets = FocusAudio.STREAM_PRESETS.filter((p) => !dismissed.has(p.id));
-    $('stream-restore-presets').classList.toggle('hidden', dismissed.size === 0);
+    const restoreBtn = $('stream-restore-presets');
+    if (restoreBtn) restoreBtn.classList.toggle('hidden', dismissed.size === 0);
 
-    if (visiblePresets.length === 0) {
-      $('audio-stream-presets').innerHTML = `<div class="muted-xs" style="padding:8px 0">All default streams hidden. Tap Restore defaults above.</div>`;
-    } else {
-      $('audio-stream-presets').innerHTML = visiblePresets.map((p) => {
-        const isActive = activeStream && activeStream.videoId && activeStream.videoId === p.videoId;
-        const chCount = p.videoId ? getEffectiveStreamChapters(p.videoId).length : 0;
-        return `
-          <div class="audio-stream-preset-row">
-            <button class="audio-stream-preset-btn ${isActive ? 'active' : ''}" data-stream-preset="${p.id}">
-              <span class="audio-play-dot"></span>
-              <div class="audio-track-text">
-                <div class="audio-track-name">${escapeHtml(p.name)}${chCount ? `<span class="audio-layer-badge">${chCount} ch</span>` : ''}</div>
-                <div class="audio-track-sub">${escapeHtml(p.sub)}</div>
-              </div>
-            </button>
-            <div class="audio-stream-preset-actions">
-              <button class="audio-mini-ctrl" data-edit-chapters="${escapeHtml(p.videoId || '')}" data-ch-title="${escapeHtml(p.name)}" title="Chapters">Ch</button>
-              <a class="audio-stream-ext-link" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">Open ↗</a>
-              <button class="tiny-icon-btn" data-dismiss-preset="${p.id}" aria-label="Remove preset">×</button>
-            </div>
-          </div>
-        `;
-      }).join('');
+    const allStreams = getUnifiedStreams();
+    const pls = state.settings.streamPlaylists || [];
+    if (state.activeStreamPlaylistId !== 'all' && !pls.find((p) => p.id === state.activeStreamPlaylistId)) {
+      state.activeStreamPlaylistId = 'all';
     }
 
-    // Custom Stream Playlists
-    const pls = state.settings.streamPlaylists || [];
-    const plTabs = $('stream-playlist-tabs');
-    const plManage = $('stream-playlist-manage');
-    const plItemsEl = $('stream-pl-items');
-    if (pls.length === 0) {
-      plTabs.classList.add('hidden');
-      plManage.classList.add('hidden');
-      plItemsEl.innerHTML = `<div class="muted-xs" style="padding:4px 0">Create a playlist to save YouTube mixes and auto-advance.</div>`;
-    } else {
-      if (!pls.find((x) => x.id === state.activeStreamPlaylistId)) {
-        state.activeStreamPlaylistId = pls[0].id;
-      }
-      const curPl = pls.find((x) => x.id === state.activeStreamPlaylistId);
-      plTabs.classList.remove('hidden');
-      plTabs.innerHTML = pls.map((pl) =>
-        `<button class="playlist-tab-btn ${pl.id === curPl.id ? 'active' : ''}" data-select-stream-pl="${escapeHtml(pl.id)}">${escapeHtml(pl.name)} (${(pl.items || []).length})</button>`
-      ).join('');
-      plManage.classList.remove('hidden');
-      $('stream-playlist-label').textContent = `${curPl.name} · ${(curPl.items || []).length} stream${(curPl.items || []).length === 1 ? '' : 's'}`;
-      $('stream-pl-add-current').classList.toggle('hidden', !activeStream);
+    // Filter pill row: All (N) + custom stream playlists
+    const plTabsEl = $('stream-playlist-tabs');
+    if (plTabsEl) {
+      const pills = [
+        `<button type="button" class="playlist-tab-btn ${state.activeStreamPlaylistId === 'all' ? 'active' : ''}" data-select-stream-pl="all">All (${allStreams.length})</button>`,
+        ...pls.map((pl) =>
+          `<button type="button" class="playlist-tab-btn ${state.activeStreamPlaylistId === pl.id ? 'active' : ''}" data-select-stream-pl="${escapeHtml(pl.id)}">${escapeHtml(pl.name)} (${(pl.items || []).length})</button>`
+        )
+      ];
+      plTabsEl.innerHTML = pills.join('');
+    }
 
-      if (!curPl.items || curPl.items.length === 0) {
-        plItemsEl.innerHTML = `<div class="muted-xs" style="padding:8px 0">No streams in this playlist yet. Load a stream above and tap <strong>+ Current</strong>.</div>`;
+    const plManage = $('stream-playlist-manage');
+    const listEl = $('audio-stream-list');
+    let shownStreams = [];
+    let isPlaylistView = false;
+
+    if (state.activeStreamPlaylistId === 'all') {
+      if (plManage) plManage.classList.add('hidden');
+      shownStreams = allStreams;
+    } else {
+      const curPl = pls.find((x) => x.id === state.activeStreamPlaylistId);
+      isPlaylistView = Boolean(curPl);
+      if (plManage) plManage.classList.toggle('hidden', !curPl);
+      if (curPl) {
+        $('stream-playlist-label').textContent = `${curPl.name} (${(curPl.items || []).length})`;
+        const addCur = $('stream-pl-add-current');
+        if (addCur) addCur.classList.toggle('hidden', !activeStream);
+        shownStreams = (curPl.items || []).map((it) => ({
+          id: it.id,
+          kind: 'playlist-item',
+          videoId: it.videoId || null,
+          playlistId: it.playlistId || null,
+          channelId: it.channelId || null,
+          title: it.title || 'YouTube Stream',
+          sub: it.isLive ? 'Live stream · YouTube' : `${it.videoId || 'Saved stream'} · YouTube`,
+          url: it.url || (it.videoId ? `https://www.youtube.com/watch?v=${it.videoId}` : ''),
+          isLive: Boolean(it.isLive)
+        }));
+      }
+    }
+
+    if (listEl) {
+      if (shownStreams.length === 0) {
+        listEl.innerHTML = isPlaylistView
+          ? `<div class="empty-state" style="padding:28px 10px">No streams in this playlist yet.<br/>Play a stream and tap <strong>+ Current</strong>.</div>`
+          : `<div class="empty-state" style="padding:28px 10px">No streams listed. Paste a YouTube URL above or tap <strong>Restore defaults</strong>.</div>`;
       } else {
-        plItemsEl.innerHTML = curPl.items.map((it) => {
-          const isActive = activeStream && activeStream.videoId && activeStream.videoId === it.videoId;
-          const chCount = it.videoId ? getEffectiveStreamChapters(it.videoId).length : 0;
+        listEl.innerHTML = shownStreams.map((item) => {
+          const isActive = Boolean(activeStream && ((item.videoId && activeStream.videoId === item.videoId) || (item.url && activeStream.url === item.url)));
+          const chCount = item.videoId ? getEffectiveStreamChapters(item.videoId).length : 0;
+          const thumbUrl = item.videoId ? `https://i.ytimg.com/vi/${item.videoId}/mqdefault.jpg` : '';
+          const thumbHtml = thumbUrl
+            ? `<img class="stream-thumb-mini" src="${escapeHtml(thumbUrl)}" alt="" loading="lazy" decoding="async" onerror="this.classList.add('hidden');if(this.nextElementSibling)this.nextElementSibling.classList.remove('hidden')" /><div class="audio-track-plate-mini stream-fallback-mini hidden" aria-hidden="true">${window.FocusIcons?.UI?.radio || ''}</div>`
+            : `<div class="audio-track-plate-mini stream-fallback-mini" aria-hidden="true">${window.FocusIcons?.UI?.radio || ''}</div>`;
+          const badgeHtml = chCount > 0 ? `<span class="audio-layer-badge tabular">${chCount} CH</span>` : '';
           return `
-            <div class="stream-pl-item-row">
-              <button class="audio-stream-preset-btn ${isActive ? 'active' : ''}" data-play-stream-item="${escapeHtml(it.id)}">
-                <span class="audio-play-dot"></span>
+            <div class="stream-list-row ${isActive ? 'active' : ''}">
+              <button type="button" class="stream-list-main" data-play-stream-key="${escapeHtml(item.id)}" data-stream-kind="${escapeHtml(item.kind)}">
+                <span class="audio-play-dot" aria-hidden="true"></span>
+                ${thumbHtml}
                 <div class="audio-track-text">
-                  <div class="audio-track-name">${escapeHtml(it.title || 'YouTube Stream')}${chCount ? `<span class="audio-layer-badge">${chCount} ch</span>` : ''}</div>
-                  <div class="audio-track-sub">${it.isLive ? 'Live stream' : escapeHtml(it.videoId || it.url || '')}</div>
+                  <div class="audio-track-title-line">
+                    <span class="audio-track-name">${escapeHtml(item.title)}</span>
+                    ${badgeHtml}
+                  </div>
+                  <div class="audio-track-sub">${escapeHtml(item.sub)}</div>
                 </div>
               </button>
-              <div class="audio-stream-preset-actions">
-                ${it.videoId ? `<button class="audio-mini-ctrl" data-edit-chapters="${escapeHtml(it.videoId)}" data-ch-title="${escapeHtml(it.title || '')}">Ch</button>` : ''}
-                <button class="tiny-icon-btn" data-del-stream-item="${escapeHtml(it.id)}" aria-label="Remove stream">×</button>
+              <div class="stream-list-actions">
+                ${item.videoId ? `<button type="button" class="obs-btn obs-btn-xs row-ch-btn" data-edit-chapters="${escapeHtml(item.videoId)}" data-ch-title="${escapeHtml(item.title)}" title="Chapters">Ch</button>` : ''}
+                ${item.url ? `<a class="obs-btn obs-btn-xs row-open-btn" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : ''}
+                <button type="button" class="obs-icon-btn" data-remove-stream-id="${escapeHtml(item.id)}" data-remove-stream-kind="${escapeHtml(isPlaylistView ? 'playlist-item' : item.kind)}" data-remove-stream-vid="${escapeHtml(item.videoId || '')}" aria-label="Remove stream">×</button>
               </div>
             </div>
           `;
@@ -2424,17 +2753,20 @@
     row.classList.toggle('hidden', !trk);
     if (!trk) return;
     $(`mix-${slot}-name`).textContent = rendering ? 'Loading...' : trk.name;
-    $(`audio-${slot}-vol`).value = pct;
+    const slider = $(`audio-${slot}-vol`);
+    slider.value = pct;
+    syncSliderFill(slider);
     $(`audio-${slot}-pct`).textContent = `${pct}%`;
   }
 
   function renderMusicTrackRow(t, st, favs, showBadge) {
-    const isRowPlaying = (t.id === st.musicId || t.id === st.amb1Id || t.id === st.amb2Id) && st.isPlaying && !st.paused;
+    const isSelected = (t.id === st.musicId || t.id === st.amb1Id || t.id === st.amb2Id);
+    const isRowPlaying = isSelected && st.isPlaying && !st.paused;
     const isRendering = (t.id === st.musicId && st.musicRendering)
       || (t.id === st.amb1Id && st.amb1Rendering)
       || (t.id === st.amb2Id && st.amb2Rendering);
     const isFav = favs.includes(t.id);
-    const badgeLabel = t.local ? 'Local' : (t.layer === 'music' ? 'Music' : 'Nature');
+    const badgeLabel = t.local ? 'Local' : (t.layer === 'music' ? 'Opus' : 'Nature');
     const badge = showBadge ? `<span class="audio-layer-badge">${badgeLabel}</span>` : '';
 
     let offlineBtn = '';
@@ -2443,34 +2775,54 @@
       const caching = FocusAudio.isCaching(t.id);
       const cls = caching ? 'caching' : (cached ? 'cached' : '');
       const label = caching ? '...' : (cached ? 'Saved' : 'Offline');
-      offlineBtn = `<button class="audio-offline-btn ${cls}" data-offline-track="${t.id}" title="${cached ? 'Saved offline — tap to remove' : 'Save for offline playback'}">${label}</button>`;
+      offlineBtn = `<button type="button" class="audio-offline-btn ${cls}" data-offline-track="${t.id}" title="${cached ? 'Saved offline — tap to remove' : 'Save for offline playback'}">${label}</button>`;
     }
 
     const plAssignBtn = t.local
-      ? `<button class="audio-mini-ctrl" data-assign-local="${escapeHtml(t.id)}" title="Add to playlist">+PL</button>`
+      ? `<button type="button" class="obs-btn obs-btn-xs row-pl-btn" data-assign-local="${escapeHtml(t.id)}" title="Add to playlist">+PL</button>`
       : '';
     const delBtn = t.local
-      ? `<button class="tiny-icon-btn" data-delete-local="${escapeHtml(t.id)}" aria-label="Remove local track">×</button>`
+      ? `<button type="button" class="obs-icon-btn" data-delete-local="${escapeHtml(t.id)}" aria-label="Remove local track">×</button>`
       : '';
 
     const loadMsg = t.local ? 'Loading local file...' : (t.layer === 'music' ? 'Loading studio loop...' : 'Preparing nature loop...');
-    const artHtml = (t.local && t.artworkUrl)
-      ? `<img class="audio-track-art" src="${escapeHtml(t.artworkUrl)}" alt="" loading="lazy" decoding="async" onerror="this.remove()" />`
-      : '';
+    let subText = t.sub;
+    if (t.builtin) {
+      const meta = getBuiltinMeta(t);
+      const dur = fmtMinSec(t.durationSec);
+      subText = [meta.label, dur, 'OPUS'].filter(Boolean).join(' · ');
+    }
+
+    let artHtml = '';
+    if (t.local) {
+      artHtml = t.artworkUrl
+        ? `<img class="audio-track-art" src="${escapeHtml(t.artworkUrl)}" alt="" loading="lazy" decoding="async" onerror="this.classList.add('hidden');if(this.nextElementSibling)this.nextElementSibling.classList.remove('hidden')" /><div class="audio-track-plate-mini stream-fallback-mini hidden" aria-hidden="true">${window.FocusIcons?.UI?.musicNote || ''}</div>`
+        : `<div class="audio-track-plate-mini stream-fallback-mini" aria-hidden="true">${window.FocusIcons?.UI?.musicNote || ''}</div>`;
+    } else if (t.builtin) {
+      artHtml = `<div class="audio-track-plate-mini" aria-hidden="true">${renderAtmosphericPlate(t, 0, 1, false, true)}</div>`;
+    } else {
+      artHtml = `<div class="audio-track-plate-mini" aria-hidden="true">${renderNaturePlateMini(t.id)}</div>`;
+    }
+
+    const eqHtml = isRowPlaying ? renderEqBars(true) : '';
     return `
-      <div class="audio-track-row ${isRowPlaying ? 'playing' : ''} ${isRendering ? 'rendering' : ''}">
-        <button class="audio-track-main" data-play-track="${escapeHtml(t.id)}">
-          <span class="audio-play-dot"></span>
+      <div class="audio-track-row ${isSelected ? 'is-active' : ''} ${isRowPlaying ? 'playing' : ''} ${isRendering ? 'rendering' : ''}">
+        <button type="button" class="audio-track-main" data-play-track="${escapeHtml(t.id)}">
+          <span class="audio-play-dot" aria-hidden="true"></span>
           ${artHtml}
           <div class="audio-track-text">
-            <div class="audio-track-name">${escapeHtml(t.name)}${badge}</div>
-            <div class="audio-track-sub">${isRendering ? loadMsg : escapeHtml(t.sub)}</div>
+            <div class="audio-track-title-line">
+              <span class="audio-track-name">${escapeHtml(t.name)}</span>
+              ${badge}
+              ${eqHtml}
+            </div>
+            <div class="audio-track-sub">${isRendering ? loadMsg : escapeHtml(subText)}</div>
           </div>
         </button>
         <div class="audio-track-actions">
           ${offlineBtn}
           ${plAssignBtn}
-          <button class="audio-star-btn ${isFav ? 'starred' : ''}" data-star-track="${escapeHtml(t.id)}" aria-label="Favorite">${isFav ? '★' : '☆'}</button>
+          <button type="button" class="audio-star-btn ${isFav ? 'starred' : ''}" data-star-track="${escapeHtml(t.id)}" aria-label="Favorite">${isFav ? '★' : '☆'}</button>
           ${delBtn}
         </div>
       </div>
@@ -2488,12 +2840,12 @@
     }
 
     const tabs = [
-      `<button class="playlist-tab-btn ${state.activeLocalPlaylistId === 'all' ? 'active' : ''}" data-select-local-pl="all">All Local (${localTracks.length})</button>`,
+      `<button type="button" class="playlist-tab-btn ${state.activeLocalPlaylistId === 'all' ? 'active' : ''}" data-select-local-pl="all">All Local (${localTracks.length})</button>`,
       ...pls.map((pl) => {
         const count = (pl.trackIds || []).filter((id) => localTracks.some((t) => t.id === id)).length;
-        return `<button class="playlist-tab-btn ${state.activeLocalPlaylistId === pl.id ? 'active' : ''}" data-select-local-pl="${escapeHtml(pl.id)}">${escapeHtml(pl.name)} (${count})</button>`;
+        return `<button type="button" class="playlist-tab-btn ${state.activeLocalPlaylistId === pl.id ? 'active' : ''}" data-select-local-pl="${escapeHtml(pl.id)}">${escapeHtml(pl.name)} (${count})</button>`;
       }),
-      `<button class="playlist-tab-add" data-create-local-pl="1">+ Playlist</button>`
+      `<button type="button" class="playlist-tab-add" data-create-local-pl="1">+ Playlist</button>`
     ];
     tabsEl.innerHTML = tabs.join('');
 
@@ -2532,79 +2884,182 @@
     const builtinTracks = FocusAudio.getBuiltinTracks();
     const natureTracks = FocusAudio.TRACKS.filter((t) => t.genre === 'nature');
     const localTracks = FocusAudio.localTracks || [];
+    const nativeMode = isNativeStreamMode();
 
-    // Now Playing Header
+    // Status Indicator Pill
+    const statusPill = $('music-np-status-pill');
+    const statusTextEl = $('audio-now-playing');
+    let statusKind = 'off';
+    let statusLabel = 'Off';
     if (st.stream && st.stream.error) {
-      $('audio-now-playing').textContent = 'Stream error';
+      statusKind = 'error';
+      statusLabel = 'Error';
     } else if (st.error) {
-      $('audio-now-playing').textContent = st.error.length > 26 ? 'Audio error' : st.error;
+      statusKind = 'error';
+      statusLabel = st.error.length > 20 ? 'Error' : st.error;
     } else if (st.anyRendering) {
-      $('audio-now-playing').textContent = 'Loading...';
+      statusKind = 'loading';
+      statusLabel = 'Loading...';
     } else if (!st.isPlaying && st.anyActive) {
-      $('audio-now-playing').textContent = 'Paused';
+      statusKind = 'paused';
+      statusLabel = 'Paused';
     } else if (st.isPlaying) {
-      $('audio-now-playing').textContent = st.activeCount >= 2 ? `Playing · ${st.activeCount} layers` : 'Playing';
-    } else {
-      $('audio-now-playing').textContent = 'Off';
+      statusKind = 'playing';
+      statusLabel = st.activeCount >= 2 ? `Playing · ${st.activeCount}` : 'Playing';
+    }
+    if (statusPill) statusPill.dataset.status = statusKind;
+    if (statusTextEl) statusTextEl.textContent = statusLabel;
+
+    // Stream Open ↗ button beside status pill
+    const extBtn = $('audio-stream-open-ext');
+    if (extBtn) {
+      const showExt = Boolean(activeStream && activeStream.url);
+      extBtn.classList.toggle('hidden', !showExt);
+      if (showExt) extBtn.href = activeStream.url;
     }
 
+    // Source Badge, Artwork Stage & Typography
     const primaryTrk = mTrk || a1Trk || a2Trk;
+    const artStage = $('music-np-art-stage');
+    const npArt = $('music-np-art');
+    const npLocalFallback = $('music-np-local-fallback');
+    const npPlate = $('music-np-plate');
+    const npStreamMedia = $('music-np-stream-media');
+    const npStreamThumb = $('music-np-stream-thumb');
+    const npStreamThumbFallback = $('music-np-stream-thumb-fallback');
+    const npStreamLive = $('native-stream-live');
+    const ytUiBtn = $('stream-btn-ytui');
+    const slotEl = $('audio-stream-slot');
+
+    let badgeLabel = 'STUDY AUDIO';
     let npTitleText = 'Nothing playing';
+    let npSubText = 'Select a track, local file, stream, or ambient layer';
+
+    const hideAllArt = () => {
+      if (npArt) npArt.classList.add('hidden');
+      if (npLocalFallback) npLocalFallback.classList.add('hidden');
+      if (npPlate) npPlate.classList.add('hidden');
+      if (npStreamMedia) npStreamMedia.classList.add('hidden');
+    };
+    hideAllArt();
+
     if (activeStream) {
-      const ambSuffix = ambTrks.length > 0 ? ` · +${ambTrks.map((t) => t.name).join(' + ')}` : '';
-      const srcLabel = activeStream.nativeEngine ? 'Native Audio · Ad-Free' : 'YouTube Stream';
-      $('music-np-genre').textContent = `${srcLabel}${ambSuffix}`;
+      badgeLabel = activeStream.nativeEngine ? 'NATIVE AUDIO · AD-FREE' : 'YOUTUBE STREAM';
       npTitleText = activeStream.title || 'YouTube Stream';
       const streamChapters = getEffectiveStreamChapters(activeStream.videoId);
       const curChIdx = streamChapters.length > 0 ? getActiveChapterIndex(streamChapters, activeStream.currentTime || 0) : -1;
       if (activeStream.loading) {
-        $('music-np-sub').textContent = activeStream.nativeEngine ? 'Extracting ad-free audio stream...' : 'Connecting to YouTube player...';
+        npSubText = activeStream.nativeEngine ? 'Extracting ad-free audio stream...' : 'Connecting to YouTube player...';
       } else if (curChIdx >= 0 && streamChapters[curChIdx]) {
-        $('music-np-sub').textContent = `${streamChapters[curChIdx].title} · ${activeStream.title || 'Stream'}`;
-      } else if (activeStream.nativeEngine) {
-        $('music-np-sub').textContent = `${activeStream.uploader || 'YouTube'}${activeStream.isLive ? ' · Live' : ' · Lockscreen & background active'}`;
+        npSubText = `${activeStream.uploader || 'YouTube'} · ${streamChapters[curChIdx].title}`;
       } else {
-        $('music-np-sub').textContent = activeStream.isLive ? 'Live stream · Independent ambient layers active' : 'YouTube stream · Scrub or jump chapters in Stream tab';
+        npSubText = `${activeStream.uploader || 'YouTube'} · ${activeStream.isLive ? 'Live' : 'Audio Stream'}`;
       }
-    } else if (primaryTrk) {
-      const genreName = primaryTrk.local ? 'Local' : (FocusAudio.getGenre(primaryTrk.genre)?.name || 'Study Audio');
-      const ambSuffix = (mTrk && ambTrks.length > 0)
-        ? ` · +${ambTrks.map((t) => t.name).join(' + ')}`
-        : (!mTrk && ambTrks.length > 1 ? ` · +${ambTrks[1].name}` : '');
-      $('music-np-genre').textContent = `${genreName}${ambSuffix}`;
-      npTitleText = primaryTrk.name;
-      $('music-np-sub').textContent = st.anyRendering ? 'Loading seamless audio loop...' : primaryTrk.sub;
-    } else {
-      $('music-np-genre').textContent = 'Study Audio';
-      npTitleText = 'Nothing playing';
-      $('music-np-sub').textContent = 'Select a track, local file, stream, or ambient layer';
-    }
-    setupMarqueeTitle($('music-np-title'), npTitleText);
 
-    const npArt = $('music-np-art');
-    if (npArt) {
-      const showLocalArt = !activeStream && primaryTrk && primaryTrk.local && primaryTrk.artworkUrl;
-      if (showLocalArt) {
+      if (artStage) artStage.dataset.mode = 'stream';
+      if (npStreamMedia) npStreamMedia.classList.remove('hidden');
+      if (slotEl) slotEl.classList.toggle('hidden', nativeMode);
+      if (ytUiBtn) ytUiBtn.classList.toggle('hidden', nativeMode);
+      if (npStreamLive) npStreamLive.classList.toggle('hidden', !activeStream.isLive);
+
+      const thumbUrl = getStreamThumbUrl(activeStream.videoId, activeStream.thumbnailUrl);
+      if (npStreamThumb && npStreamThumbFallback) {
+        if (thumbUrl) {
+          if (npStreamThumb.getAttribute('src') !== thumbUrl) {
+            npStreamThumb.src = thumbUrl;
+          }
+          npStreamThumb.onerror = () => {
+            npStreamThumb.classList.add('hidden');
+            npStreamThumbFallback.classList.remove('hidden');
+          };
+          npStreamThumb.classList.remove('hidden');
+          npStreamThumbFallback.classList.add('hidden');
+          extractDominantGlowColor(thumbUrl, '#7D95B2');
+        } else {
+          npStreamThumb.removeAttribute('src');
+          npStreamThumb.classList.add('hidden');
+          npStreamThumbFallback.classList.remove('hidden');
+          setAmbientGlowColor('#7D95B2', 0.06);
+        }
+      }
+      renderEmbeddedChapters(activeStream);
+    } else if (primaryTrk && primaryTrk.local) {
+      badgeLabel = 'LOCAL';
+      npTitleText = primaryTrk.name;
+      npSubText = st.anyRendering ? 'Loading local audio...' : primaryTrk.sub;
+      if (artStage) artStage.dataset.mode = 'local';
+      renderEmbeddedChapters(null);
+
+      if (primaryTrk.artworkUrl && npArt) {
         if (npArt.getAttribute('src') !== primaryTrk.artworkUrl) {
           npArt.src = primaryTrk.artworkUrl;
         }
         npArt.onerror = () => {
           npArt.classList.add('hidden');
           npArt.removeAttribute('src');
+          if (npLocalFallback) npLocalFallback.classList.remove('hidden');
         };
         npArt.classList.remove('hidden');
-      } else {
-        npArt.classList.add('hidden');
-        npArt.removeAttribute('src');
+        extractDominantGlowColor(primaryTrk.artworkUrl, '#94A3B8');
+      } else if (npLocalFallback) {
+        npLocalFallback.classList.remove('hidden');
+        setAmbientGlowColor('#8A8A93', 0.055);
       }
+    } else if (primaryTrk && primaryTrk.builtin) {
+      const meta = getBuiltinMeta(primaryTrk);
+      const bIdx = Math.max(0, builtinTracks.findIndex((t) => t.id === primaryTrk.id));
+      badgeLabel = 'BUILT-IN · OPUS';
+      npTitleText = primaryTrk.name;
+      const dur = fmtMinSec(primaryTrk.durationSec);
+      npSubText = st.anyRendering
+        ? 'Loading seamless audio loop...'
+        : [meta.label, dur, 'Opus'].filter(Boolean).join(' · ');
+      if (artStage) artStage.dataset.mode = 'builtin';
+      renderEmbeddedChapters(null);
+      if (npPlate) {
+        npPlate.innerHTML = renderAtmosphericPlate(primaryTrk, bIdx, builtinTracks.length, st.isPlaying && !st.paused, false);
+        npPlate.classList.remove('hidden');
+      }
+      lastGlowKey = primaryTrk.id;
+      setAmbientGlowColor(meta.accent, 0.072);
+    } else if (primaryTrk) {
+      badgeLabel = 'NATURE & NOISE';
+      npTitleText = primaryTrk.name;
+      npSubText = st.anyRendering ? 'Preparing ambient loop...' : primaryTrk.sub;
+      if (artStage) artStage.dataset.mode = 'nature';
+      renderEmbeddedChapters(null);
+      if (npPlate) {
+        npPlate.innerHTML = renderMotifSvg('ripple', '#7D95B2');
+        npPlate.classList.remove('hidden');
+      }
+      lastGlowKey = primaryTrk.id;
+      setAmbientGlowColor('#7D95B2', 0.06);
+    } else {
+      badgeLabel = 'STUDY AUDIO';
+      if (artStage) artStage.dataset.mode = 'idle';
+      renderEmbeddedChapters(null);
+      if (npPlate) {
+        npPlate.innerHTML = renderMinimalGlyphPlate('local');
+        npPlate.classList.remove('hidden');
+      }
+      lastGlowKey = 'idle';
+      setAmbientGlowColor('#8A8A93', 0.035);
     }
 
+    $('music-np-genre').textContent = badgeLabel;
+    $('music-np-sub').textContent = npSubText;
+    setupMarqueeTitle($('music-np-title'), npTitleText);
+
+    // 5-Button Transport Row
     const q = state.playbackQueue;
     const isStreamActive = Boolean(activeStream);
     const shufBtn = $('music-btn-shuffle');
     const prevBtn = $('music-btn-prev');
     const nextBtn = $('music-btn-next');
     const loopBtn = $('music-btn-loop');
+    const lm = q.loopMode || 'off';
+    const loopLabel = lm === 'one' ? 'Loop: 1' : (lm === 'all' ? 'Loop: All' : 'Loop: Off');
+
     if (shufBtn) {
       shufBtn.innerHTML = FocusIcons.UI.shuffle;
       shufBtn.disabled = isStreamActive;
@@ -2614,9 +3069,7 @@
     if (prevBtn) prevBtn.innerHTML = FocusIcons.UI.prev;
     if (nextBtn) nextBtn.innerHTML = FocusIcons.UI.next;
     if (loopBtn) {
-      const lm = q.loopMode || 'off';
-      const loopLabel = lm === 'one' ? 'Loop: 1' : (lm === 'all' ? 'Loop: All' : 'Loop: Off');
-      loopBtn.innerHTML = lm === 'one' ? FocusIcons.UI.loopOne : FocusIcons.UI.loop;
+      loopBtn.innerHTML = FocusIcons.UI.loop + (lm === 'one' ? '<span class="loop-one-badge">1</span>' : '');
       loopBtn.disabled = isStreamActive;
       loopBtn.dataset.loopMode = lm;
       loopBtn.classList.toggle('active', !isStreamActive && lm !== 'off');
@@ -2628,21 +3081,30 @@
     playBtn.innerHTML = st.isPlaying ? FocusIcons.UI.pause : FocusIcons.UI.play;
     playBtn.setAttribute('aria-label', st.isPlaying ? 'Pause' : 'Play');
 
-    // Highlight active multi-scope Shuffle buttons
+    // Highlight active multi-scope Shuffle & Loop buttons
     const shufAllBtn = $('music-btn-shuffle-all');
     const shufBuiltinBtn = $('music-btn-shuffle-builtin');
+    const loopBuiltinBtn = $('music-btn-loop-builtin');
     const shufLocalBtn = $('local-audio-shuffle-btn');
     if (shufAllBtn) shufAllBtn.classList.toggle('active', Boolean(q.shuffle && q.scope === 'all'));
     if (shufBuiltinBtn) shufBuiltinBtn.classList.toggle('active', Boolean(q.shuffle && q.scope === 'builtin'));
     if (shufLocalBtn) shufLocalBtn.classList.toggle('active', Boolean(q.shuffle && q.scope === 'local'));
+    if (loopBuiltinBtn) {
+      const bLoopText = lm === 'one' ? 'Loop: 1' : (lm === 'all' ? 'Loop: All' : 'Loop');
+      loopBuiltinBtn.textContent = bLoopText;
+      loopBuiltinBtn.classList.toggle('active', lm !== 'off');
+      loopBuiltinBtn.setAttribute('aria-pressed', String(lm !== 'off'));
+    }
 
     const masterPct = Math.round((st.masterVol ?? 1) * 100);
-    $('music-master-vol').value = masterPct;
+    const masterSlider = $('music-master-vol');
+    masterSlider.value = masterPct;
+    syncSliderFill(masterSlider);
     $('music-master-pct').textContent = `${masterPct}%`;
     updateMusicProgress();
 
-    // Active Mix strip (Primary slot = Built-in / Local / YouTube Stream + up to 2 ambient layers)
-    $('mix-count-label').textContent = st.activeCount > 0 ? `(${st.activeCount}/3)` : '';
+    // Separate Active Mix Card
+    $('mix-count-label').textContent = st.activeCount > 0 ? `(${st.activeCount}/3)` : '(0/3)';
     $('mix-empty-hint').classList.toggle('hidden', st.activeCount > 0);
 
     const mixMusicRow = $('mix-music-row');
@@ -2653,7 +3115,9 @@
       $('mix-music-kind').textContent = 'Stream';
       $('mix-music-name').textContent = activeStream.loading ? 'Loading...' : (activeStream.title || 'YouTube Stream');
       const sVol = Math.round(activeStream.muted ? 0 : (activeStream.volume ?? 75));
-      $('audio-music-vol').value = sVol;
+      const mSlider = $('audio-music-vol');
+      mSlider.value = sVol;
+      syncSliderFill(mSlider);
       $('audio-music-pct').textContent = activeStream.muted ? 'Mute' : `${sVol}%`;
       mixStreamPlay.classList.remove('hidden');
       mixStreamPlay.textContent = (activeStream.playerState === 1 || activeStream.loading) && !st.paused ? 'Pause' : 'Play';
@@ -2686,17 +3150,16 @@
 
     // Top-level library tabs: ★ Favorites | Built-in | Nature & Noise | Local | Stream
     const favTotal = favs.length + savedMixes.length;
-    const dismissed = new Set(state.settings.dismissedStreamPresets || []);
-    const visiblePresetCount = FocusAudio.STREAM_PRESETS.filter((p) => !dismissed.has(p.id)).length;
+    const unifiedStreamCount = getUnifiedStreams().length;
     const topTabs = [
       { id: 'favorites', label: `★ Favorites (${favTotal})` },
       { id: 'builtin',   label: `Built-in (${builtinTracks.length})` },
       { id: 'nature',    label: `Nature & Noise (${natureTracks.length})` },
       { id: 'local',     label: `Local (${localTracks.length})` },
-      { id: 'stream',    label: `Stream (${visiblePresetCount})` }
+      { id: 'stream',    label: `Stream (${unifiedStreamCount})` }
     ];
     $('audio-genres').innerHTML = topTabs.map((tab) =>
-      `<button class="audio-genre-tab ${!query && state.audioGenre === tab.id ? 'active' : ''}" data-agenre="${tab.id}">${escapeHtml(tab.label)}</button>`
+      `<button type="button" class="audio-genre-tab ${!query && state.audioGenre === tab.id ? 'active' : ''}" data-agenre="${tab.id}" role="tab" aria-selected="${!query && state.audioGenre === tab.id}">${escapeHtml(tab.label)}</button>`
     ).join('');
 
     const isBuiltinTab = !query && state.audioGenre === 'builtin';
@@ -2742,8 +3205,9 @@
     if (query) {
       const matches = allTracks.filter((t) => {
         const gName = FocusAudio.getGenre(t.genre)?.name || '';
+        const vibeLabel = t.builtin ? getBuiltinMeta(t).label : '';
         const tags = Array.isArray(t.tags) ? t.tags.join(' ') : '';
-        return `${t.name} ${t.sub} ${gName} ${tags}`.toLowerCase().includes(query);
+        return `${t.name} ${t.sub} ${gName} ${vibeLabel} ${tags}`.toLowerCase().includes(query);
       });
       if (matches.length === 0) {
         listEl.innerHTML = `<div class="empty-state" style="padding:32px 8px">No tracks match "${escapeHtml(state.musicQuery)}".</div>`;
@@ -2755,23 +3219,25 @@
     }
 
     if (isBuiltinTab) {
-      const builtinGenres = FocusAudio.GENRES.filter((g) => g.builtin);
+      const validVibes = new Set(['all', ...BUILTIN_VIBES.map((v) => v.id)]);
+      if (!validVibes.has(state.builtinFilter)) state.builtinFilter = 'all';
+
       const subBtns = [
         { id: 'all', name: 'All', count: builtinTracks.length },
-        ...builtinGenres.map((g) => ({
-          id: g.id,
-          name: g.name,
-          count: builtinTracks.filter((t) => t.genre === g.id).length
-        })).filter((g) => g.count > 0 || !FocusAudio.isCatalogLoaded())
+        ...BUILTIN_VIBES.map((v) => ({
+          id: v.id,
+          name: v.label,
+          count: builtinTracks.filter((t) => getBuiltinMeta(t).vibe === v.id).length
+        }))
       ];
       subfiltersEl.innerHTML = subBtns.map((sb) =>
-        `<button class="music-subfilter-btn ${state.builtinFilter === sb.id ? 'active' : ''}" data-builtin-filter="${sb.id}">${escapeHtml(sb.name)} (${sb.count})</button>`
+        `<button type="button" class="music-subfilter-btn ${state.builtinFilter === sb.id ? 'active' : ''}" data-builtin-filter="${sb.id}" role="tab" aria-selected="${state.builtinFilter === sb.id}">${escapeHtml(sb.name)} (${sb.count})</button>`
       ).join('');
 
       if (!FocusAudio.isCatalogLoaded()) {
         const catErr = FocusAudio.getCatalogError ? FocusAudio.getCatalogError() : '';
         if (catErr) {
-          listEl.innerHTML = `<div class="empty-state" style="padding:32px 8px">${escapeHtml(catErr)}<br/><button class="hairline-btn" style="margin-top:12px" data-retry-catalog="1">Retry</button></div>`;
+          listEl.innerHTML = `<div class="empty-state" style="padding:32px 8px">${escapeHtml(catErr)}<br/><button type="button" class="obs-btn" style="margin-top:12px" data-retry-catalog="1">Retry</button></div>`;
         } else {
           listEl.innerHTML = `<div class="empty-state" style="padding:32px 8px">Loading built-in track catalog...</div>`;
         }
@@ -2781,8 +3247,8 @@
 
       const shown = state.builtinFilter === 'all'
         ? builtinTracks
-        : builtinTracks.filter((t) => t.genre === state.builtinFilter);
-      listEl.innerHTML = shown.map((t) => renderMusicTrackRow(t, st, favs, state.builtinFilter === 'all')).join('');
+        : builtinTracks.filter((t) => getBuiltinMeta(t).vibe === state.builtinFilter);
+      listEl.innerHTML = shown.map((t) => renderMusicTrackRow(t, st, favs, false)).join('');
       syncYtHostPosition();
       return;
     }
@@ -2807,15 +3273,19 @@
             && JSON.stringify((mix.ambIds || []).slice().sort())
               === JSON.stringify([st.amb1Id, st.amb2Id].filter(Boolean).sort());
           return `
-            <div class="audio-track-row audio-mix-saved-row ${isMatch && st.isPlaying ? 'playing' : ''}">
-              <button class="audio-track-main" data-play-mix="${escapeHtml(mix.id)}">
-                <span class="audio-play-dot"></span>
+            <div class="audio-track-row audio-mix-saved-row ${isMatch && st.isPlaying ? 'playing is-active' : ''}">
+              <button type="button" class="audio-track-main" data-play-mix="${escapeHtml(mix.id)}">
+                <span class="audio-play-dot" aria-hidden="true"></span>
+                <div class="audio-track-plate-mini stream-fallback-mini" aria-hidden="true">${window.FocusIcons?.UI?.musicNote || ''}</div>
                 <div class="audio-track-text">
-                  <div class="audio-track-name">${escapeHtml(mix.name)}<span class="audio-layer-badge">Mix</span></div>
+                  <div class="audio-track-title-line">
+                    <span class="audio-track-name">${escapeHtml(mix.name)}</span>
+                    <span class="audio-layer-badge">Mix</span>
+                  </div>
                   <div class="audio-track-sub">${escapeHtml(parts.join(' · '))}</div>
                 </div>
               </button>
-              <button class="tiny-icon-btn" data-delete-mix="${escapeHtml(mix.id)}" aria-label="Delete mix">×</button>
+              <button type="button" class="obs-icon-btn" data-delete-mix="${escapeHtml(mix.id)}" aria-label="Delete mix">×</button>
             </div>
           `;
         }).join('');
@@ -3165,9 +3635,6 @@
     document.querySelectorAll('.nav-tab').forEach((btn) => {
       btn.addEventListener('click', () => switchView(btn.dataset.view));
     });
-    $('btn-open-settings').addEventListener('click', () => {
-      switchView(state.view === 'settings' ? state.prevView : 'settings');
-    });
     $('btn-settings-back').addEventListener('click', () => switchView(state.prevView));
 
     // Events tabs & actions (including Mini-Checklist inline actions)
@@ -3385,6 +3852,8 @@
     $('music-btn-loop').addEventListener('click', () => cycleNowPlayingLoopMode());
     $('music-btn-shuffle-all').addEventListener('click', () => startScopedQueue('all', { shuffle: true }));
     $('music-btn-shuffle-builtin').addEventListener('click', () => startScopedQueue('builtin', { shuffle: true }));
+    const loopBuiltinBtn = $('music-btn-loop-builtin');
+    if (loopBuiltinBtn) loopBuiltinBtn.addEventListener('click', () => cycleNowPlayingLoopMode());
     $('local-audio-shuffle-btn').addEventListener('click', () => startScopedQueue('local', { shuffle: true }));
     $('music-btn-playpause').addEventListener('click', async () => {
       if (!window.FocusAudio) return;
@@ -3405,19 +3874,39 @@
       else FocusAudio.resume();
     });
 
-    // Hairline playback progress seek
-    $('music-progress-track').addEventListener('click', (e) => {
-      if (!window.FocusAudio) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const ratio = (e.clientX - rect.left) / rect.width;
-      FocusAudio.seekPct(ratio);
-    });
+    // Unified native progress scrubber (Built-in, Local, and Stream)
+    const musicScrubber = $('music-progress-slider');
+    if (musicScrubber) {
+      musicScrubber.addEventListener('pointerdown', () => { state.isScrubbingMusic = true; });
+      musicScrubber.addEventListener('mousedown', () => { state.isScrubbingMusic = true; });
+      musicScrubber.addEventListener('touchstart', () => { state.isScrubbingMusic = true; }, { passive: true });
+      musicScrubber.addEventListener('input', (e) => {
+        state.isScrubbingMusic = true;
+        syncSliderFill(e.target);
+        if (window.FocusAudio) {
+          const p = FocusAudio.getProgress();
+          const ratio = Math.min(1, Math.max(0, Number(e.target.value) / 1000));
+          if (p.duration > 0) {
+            $('music-time-cur').textContent = fmtMinSec(ratio * p.duration);
+          }
+        }
+      });
+      const finishMusicScrub = (val) => {
+        state.isScrubbingMusic = false;
+        const ratio = Math.min(1, Math.max(0, Number(val) / 1000));
+        if (window.FocusAudio) FocusAudio.seekPct(ratio);
+      };
+      musicScrubber.addEventListener('change', (e) => finishMusicScrub(e.target.value));
+      musicScrubber.addEventListener('pointerup', (e) => {
+        if (state.isScrubbingMusic) finishMusicScrub(e.target.value);
+      });
+    }
 
     // Master volume slider (scales all active sources)
     $('music-master-vol').addEventListener('input', (e) => {
       const v = Number(e.target.value) / 100;
       if (window.FocusAudio) FocusAudio.setMasterVolume(v);
+      syncSliderFill(e.target);
       $('music-master-pct').textContent = `${e.target.value}%`;
     });
     $('music-master-vol').addEventListener('change', async (e) => {
@@ -3622,6 +4111,7 @@
     // Active Mix primary row (handles BOTH Built-in/Local 0..1 AND YouTube Stream 0..100)
     $('audio-music-vol').addEventListener('input', async (e) => {
       if (!window.FocusAudio) return;
+      syncSliderFill(e.target);
       const st = FocusAudio.getState();
       if (st.primarySource === 'stream') {
         const v = Number(e.target.value);
@@ -3673,6 +4163,7 @@
       slider.addEventListener('input', (e) => {
         const v = Number(e.target.value) / 100;
         if (window.FocusAudio) FocusAudio.setLayerVolume(slot, v);
+        syncSliderFill(e.target);
         pctEl.textContent = `${e.target.value}%`;
       });
       slider.addEventListener('change', async (e) => {
@@ -3772,25 +4263,6 @@
       });
     }
 
-    // Inbuilt seek slider: pause live auto-updates while dragging, seek on release
-    const seekSlider = $('stream-seek-slider');
-    seekSlider.addEventListener('pointerdown', () => { state.isScrubbingStream = true; });
-    seekSlider.addEventListener('mousedown', () => { state.isScrubbingStream = true; });
-    seekSlider.addEventListener('touchstart', () => { state.isScrubbingStream = true; }, { passive: true });
-    seekSlider.addEventListener('input', (e) => {
-      state.isScrubbingStream = true;
-      $('stream-time-cur').textContent = fmtMinSec(Number(e.target.value));
-    });
-    const finishStreamScrub = (val) => {
-      state.isScrubbingStream = false;
-      if (window.FocusAudio) FocusAudio.seekStream(Number(val), false);
-    };
-    seekSlider.addEventListener('change', (e) => finishStreamScrub(e.target.value));
-    seekSlider.addEventListener('pointerup', (e) => {
-      if (state.isScrubbingStream) finishStreamScrub(e.target.value);
-    });
-
-    // Chapters buttons & clickable rows
     // Chapters & YT UI / tap-shield HUD buttons
     const handleToggleYtUi = async () => {
       if (!window.FocusAudio || !FocusAudio.toggleYtControls) return;
@@ -3887,17 +4359,14 @@
         renderMusicView();
       });
     }
-    const nativeThumbEl = $('native-stream-thumb');
-    if (nativeThumbEl) {
-      nativeThumbEl.addEventListener('error', () => {
-        nativeThumbEl.classList.add('hidden');
+    const chListEl = $('stream-chapters-list');
+    if (chListEl) {
+      chListEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-seek-chapter]');
+        if (!btn || !window.FocusAudio) return;
+        FocusAudio.seekStream(Number(btn.dataset.seekChapter), true);
       });
     }
-    $('stream-chapters-list').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-seek-chapter]');
-      if (!btn || !window.FocusAudio) return;
-      FocusAudio.seekStream(Number(btn.dataset.seekChapter), true);
-    });
 
     // Chapters modal
     $('ch-textarea').addEventListener('input', updateChaptersPreview);
@@ -3937,29 +4406,52 @@
       renderMusicView();
     });
 
-    // Recommended presets: play, edit chapters, or persistently dismiss (×) + restore
-    $('audio-stream-presets').addEventListener('click', async (e) => {
-      const dismissBtn = e.target.closest('[data-dismiss-preset]');
-      if (dismissBtn) {
-        const pid = dismissBtn.dataset.dismissPreset;
-        const list = state.settings.dismissedStreamPresets || [];
-        if (!list.includes(pid)) list.push(pid);
-        state.settings.dismissedStreamPresets = list;
-        await FocusDB.saveSettings(state.settings);
-        renderMusicView();
-        return;
-      }
-      const chBtn = e.target.closest('[data-edit-chapters]');
-      if (chBtn && chBtn.dataset.editChapters) {
-        openChaptersModal(chBtn.dataset.editChapters, chBtn.dataset.chTitle || '');
-        return;
-      }
-      const btn = e.target.closest('[data-stream-preset]');
-      if (!btn || !window.FocusAudio) return;
-      const preset = FocusAudio.STREAM_PRESETS.find((p) => p.id === btn.dataset.streamPreset);
-      if (!preset) return;
-      await startStreamFromItem(preset);
-    });
+    // Unified Stream List bindings (play, edit chapters, remove preset/saved/playlist item)
+    const streamListEl = $('audio-stream-list');
+    if (streamListEl) {
+      streamListEl.addEventListener('click', async (e) => {
+        const chBtn = e.target.closest('[data-edit-chapters]');
+        if (chBtn && chBtn.dataset.editChapters) {
+          openChaptersModal(chBtn.dataset.editChapters, chBtn.dataset.chTitle || '');
+          return;
+        }
+        const remBtn = e.target.closest('[data-remove-stream-id]');
+        if (remBtn) {
+          const sid = remBtn.dataset.removeStreamId;
+          const kind = remBtn.dataset.removeStreamKind;
+          const vid = remBtn.dataset.removeStreamVid;
+          if (state.activeStreamPlaylistId !== 'all') {
+            const pl = getActiveStreamPlaylist();
+            if (pl) {
+              pl.items = (pl.items || []).filter((it) => it.id !== sid);
+            }
+          } else if (kind === 'preset') {
+            const list = state.settings.dismissedStreamPresets || [];
+            if (!list.includes(sid)) list.push(sid);
+            state.settings.dismissedStreamPresets = list;
+          } else {
+            state.settings.savedStreams = (state.settings.savedStreams || []).filter(
+              (s) => s.id !== sid && (!vid || s.videoId !== vid)
+            );
+            (state.settings.streamPlaylists || []).forEach((pl) => {
+              pl.items = (pl.items || []).filter((it) => it.id !== sid && (!vid || it.videoId !== vid));
+            });
+          }
+          await FocusDB.saveSettings(state.settings);
+          renderMusicView();
+          return;
+        }
+        const playBtn = e.target.closest('[data-play-stream-key]');
+        if (!playBtn || !window.FocusAudio) return;
+        const key = playBtn.dataset.playStreamKey;
+        const list = state.activeStreamPlaylistId === 'all'
+          ? getUnifiedStreams()
+          : ((getActiveStreamPlaylist()?.items) || []);
+        const found = list.find((it) => it.id === key);
+        if (found) await startStreamFromItem(found);
+      });
+    }
+
     $('stream-restore-presets').addEventListener('click', async () => {
       state.settings.dismissedStreamPresets = [];
       await FocusDB.saveSettings(state.settings);
@@ -3983,9 +4475,9 @@
     $('stream-pl-delete').addEventListener('click', async () => {
       const id = state.activeStreamPlaylistId;
       state.settings.streamPlaylists = (state.settings.streamPlaylists || []).filter((x) => x.id !== id);
-      state.activeStreamPlaylistId = state.settings.streamPlaylists[0]?.id || null;
+      state.activeStreamPlaylistId = 'all';
       await FocusDB.saveSettings(state.settings);
-      renderStreamPanel();
+      renderMusicView();
     });
     $('stream-pl-add-current').addEventListener('click', async () => {
       const pl = getActiveStreamPlaylist();
@@ -4005,30 +4497,7 @@
         });
         await FocusDB.saveSettings(state.settings);
       }
-      renderStreamPanel();
-    });
-    $('stream-pl-items').addEventListener('click', async (e) => {
-      const chBtn = e.target.closest('[data-edit-chapters]');
-      if (chBtn && chBtn.dataset.editChapters) {
-        openChaptersModal(chBtn.dataset.editChapters, chBtn.dataset.chTitle || '');
-        return;
-      }
-      const delBtn = e.target.closest('[data-del-stream-item]');
-      if (delBtn) {
-        const pl = getActiveStreamPlaylist();
-        if (pl) {
-          pl.items = (pl.items || []).filter((it) => it.id !== delBtn.dataset.delStreamItem);
-          await FocusDB.saveSettings(state.settings);
-          renderStreamPanel();
-        }
-        return;
-      }
-      const playBtn = e.target.closest('[data-play-stream-item]');
-      if (playBtn) {
-        const pl = getActiveStreamPlaylist();
-        const item = pl && (pl.items || []).find((it) => it.id === playBtn.dataset.playStreamItem);
-        if (item) await startStreamFromItem(item);
-      }
+      renderMusicView();
     });
 
     // Playlist Create/Rename modal
@@ -4099,15 +4568,6 @@
       await FocusDB.saveSettings(state.settings);
       openPlaylistAssignModal(tid);
       renderMusicView();
-    });
-
-    $('audio-stream-stop').addEventListener('click', () => {
-      if (window.FocusAudio) FocusAudio.stopStream();
-      state.activeStream = null;
-      state.streamError = '';
-      updateSoundLabel();
-      renderMusicView();
-      syncYtHostPosition();
     });
 
     $('audio-btn-stop').addEventListener('click', () => {
