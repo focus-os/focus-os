@@ -135,6 +135,7 @@ window.FocusAudio = (() => {
   let musicNativeDuration = 0;
   let musicNativePlaying = false;
   let musicNativeBuffering = false;
+  let hydratedResume = null; // { source, trackId, positionSec, durationSec, streamMeta }
 
   function getNativeStreamPlugin() {
     if (
@@ -1606,12 +1607,12 @@ window.FocusAudio = (() => {
     });
   }
 
-  async function startSlotUrl(L, url, isTemp, loopSec, shouldLoop = true) {
+  async function startSlotUrl(L, url, isTemp, loopSec, shouldLoop = true, startSec = 0) {
     releaseLayerUrl(L);
     L.srcUrl = url;
     L.isTempObjectUrl = isTemp;
     L.loopSec = loopSec;
-    L.savedTime = 0;
+    L.savedTime = Math.max(0, Number(startSec) || 0);
     L.needsReload = false;
     L.rendering = false;
 
@@ -1623,6 +1624,17 @@ window.FocusAudio = (() => {
     L.el.load();
 
     await waitForAudioReady(L.el);
+
+    if (L.savedTime > 0) {
+      const maxDur = Number.isFinite(L.el.duration) && L.el.duration > 0 ? L.el.duration : (loopSec || 0);
+      if (maxDur > 0.5) {
+        try {
+          const target = Math.min(Math.max(0, maxDur - 0.25), L.savedTime);
+          L.el.currentTime = target;
+          L.savedTime = target;
+        } catch (_) {}
+      }
+    }
 
     if (!paused) {
       try {
@@ -1690,7 +1702,10 @@ window.FocusAudio = (() => {
     ytState.uploader = '';
     ytState.thumbnailUrl = '';
     ytState.error = '';
-    if (primarySource === 'stream') primarySource = null;
+    if (primarySource === 'stream') {
+      primarySource = null;
+      if (hydratedResume && hydratedResume.source === 'stream') hydratedResume = null;
+    }
     if (emit) {
       if (!anyTrackSelected()) {
         paused = false;
@@ -1708,6 +1723,7 @@ window.FocusAudio = (() => {
     if (!info || (!info.videoId && !info.playlistId && !info.channelId && !info.url)) return false;
 
     const native = getNativeStreamPlugin();
+    hydratedResume = null;
     // 1. Stop any playing Built-in or Local primary source BEFORE starting stream
     // On native Android, skip intermediate native.stop() because native.loadAndPlay replaces the ExoPlayer MediaItem cleanly.
     stopPrimaryOtherThan('stream', Boolean(native));
@@ -1841,7 +1857,7 @@ window.FocusAudio = (() => {
     notify();
 
     try {
-      await ensureYtPlayer(info);
+      await ensureYtPlayer(info, Math.max(0, Number(info.startSeconds) || 0), true);
       if (ytReady && ytState.active) {
         executeYtLoad(info);
       }
@@ -1885,6 +1901,26 @@ window.FocusAudio = (() => {
 
   function resumeStream() {
     if (!ytState.active) return;
+    if (hydratedResume && hydratedResume.source === 'stream') {
+      const hr = hydratedResume;
+      const meta = hr.streamMeta || {};
+      const startSec = Math.max(0, Number(ytState.currentTime || hr.positionSec) || 0);
+      hydratedResume = null;
+      loadStream({
+        label: meta.title || ytState.title || 'YouTube Stream',
+        title: meta.title || ytState.title || 'YouTube Stream',
+        uploader: meta.uploader || ytState.uploader || '',
+        thumbnailUrl: meta.thumbnailUrl || ytState.thumbnailUrl || '',
+        videoId: meta.videoId || ytState.videoId || null,
+        playlistId: meta.playlistId || ytState.playlistId || null,
+        channelId: meta.channelId || ytState.channelId || null,
+        url: meta.url || ytState.url || '',
+        isLive: Boolean(meta.isLive || ytState.isLive),
+        startSeconds: startSec,
+        forceReload: true
+      });
+      return;
+    }
     paused = false;
     pausedAt = 0;
     lastError = '';
@@ -1915,6 +1951,13 @@ window.FocusAudio = (() => {
     if (!ytState.active) return;
     const sec = Math.max(0, Number(seconds) || 0);
     ytState.currentTime = sec;
+    if (hydratedResume && hydratedResume.source === 'stream') {
+      hydratedResume.positionSec = sec;
+      emitStreamProgress();
+      if (forcePlay) resumeStream();
+      else notify();
+      return;
+    }
     const native = getNativeStreamPlugin();
     if (native && ytState.nativeEngine) {
       try {
@@ -2044,9 +2087,11 @@ window.FocusAudio = (() => {
     return trk;
   }
 
-  async function playMusicInSlot(trk) {
+  async function playMusicInSlot(trk, opts = {}) {
+    const startSec = Math.max(0, Number(opts && opts.startSec) || 0);
     const nextSource = trk.local ? 'local' : 'builtin';
     const native = getNativeStreamPlugin();
+    hydratedResume = null;
     // Enforce mutex: stop YouTube stream or previous primary source BEFORE starting new track
     // Skip intermediate native.stop() on native Android because playAsset/playLocalFile swaps MediaItem directly.
     stopPrimaryOtherThan(nextSource, Boolean(native));
@@ -2068,12 +2113,12 @@ window.FocusAudio = (() => {
       releaseLayerUrl(L);
 
       musicNativeEngine = true;
-      musicNativeCurrentTime = 0;
+      musicNativeCurrentTime = startSec;
       musicNativeDuration = Number(trk.durationSec) || 0;
       musicNativePlaying = false;
       musicNativeBuffering = true;
       L.loopSec = Number(trk.durationSec) || 0;
-      L.savedTime = 0;
+      L.savedTime = startSec;
       L.needsReload = false;
       notify();
 
@@ -2101,6 +2146,9 @@ window.FocusAudio = (() => {
           });
         }
         if (token !== L.reqToken) return null;
+        if (startSec > 0 && native.seekTo) {
+          try { await native.seekTo({ seconds: startSec }); } catch (_) {}
+        }
         applyNativeMusicVolume();
         persistAudioSession();
         syncMediaSession();
@@ -2129,7 +2177,7 @@ window.FocusAudio = (() => {
         if (isTemp) URL.revokeObjectURL(url);
         return null;
       }
-      await startSlotUrl(L, url, isTemp, trk.durationSec || 38, loopMode === 'one');
+      await startSlotUrl(L, url, isTemp, trk.durationSec || 38, loopMode === 'one', startSec);
       persistAudioSession();
       return trk.id;
     } catch (_) {
@@ -2194,6 +2242,10 @@ window.FocusAudio = (() => {
 
     if (trk.layer === 'music') {
       const L = layers.music;
+      if (hydratedResume && hydratedResume.trackId === trackId && paused) {
+        await resume();
+        return trackId;
+      }
       if (L.trackId === trackId && !paused && !L.rendering) {
         pause();
         return trackId;
@@ -2408,6 +2460,21 @@ window.FocusAudio = (() => {
 
   // Strictly resumes in-place from exact paused timestamp without reloading healthy media!
   async function resume() {
+    if (hydratedResume) {
+      const hr = hydratedResume;
+      if (hr.source === 'stream') {
+        resumeStream();
+        return;
+      }
+      const trk = getTrack(hr.trackId);
+      if (trk) {
+        const startSec = Math.max(0, Number(layers.music.savedTime || hr.positionSec) || 0);
+        await playMusicInSlot(trk, { startSec });
+        return;
+      }
+      hydratedResume = null;
+    }
+
     const activeSlots = ['music', 'amb1', 'amb2'].filter((k) => Boolean(layers[k].trackId));
     const hasStream = ytState.active && primarySource === 'stream';
     if (activeSlots.length === 0 && !hasStream) return;
@@ -2541,6 +2608,7 @@ window.FocusAudio = (() => {
     clearLayer(slotName);
     if (slotName === 'music' && primarySource !== 'stream') {
       primarySource = null;
+      hydratedResume = null;
     }
     lastError = '';
     if (!anyTrackSelected()) {
@@ -2559,6 +2627,7 @@ window.FocusAudio = (() => {
     clearLayer('amb2');
     stopStreamInternal(false);
     primarySource = null;
+    hydratedResume = null;
     paused = false;
     pausedAt = 0;
     lastError = '';
@@ -2625,6 +2694,12 @@ window.FocusAudio = (() => {
       const sp = getStreamProgress();
       return { currentTime: sp.currentTime, duration: sp.duration, pct: sp.pct, isLive: sp.isLive };
     }
+    if (hydratedResume && (hydratedResume.source === 'builtin' || hydratedResume.source === 'local') && layers.music.trackId === hydratedResume.trackId) {
+      const dur = Math.max(0, Number(layers.music.loopSec || hydratedResume.durationSec) || 0);
+      const cur = Math.max(0, Number(layers.music.savedTime || hydratedResume.positionSec) || 0);
+      const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+      return { currentTime: cur, duration: dur, pct, isLive: false };
+    }
     if (musicNativeEngine && layers.music.trackId) {
       const dur = musicNativeDuration > 0 ? musicNativeDuration : (layers.music.loopSec || 0);
       const cur = Math.max(0, musicNativeCurrentTime || 0);
@@ -2650,6 +2725,16 @@ window.FocusAudio = (() => {
         const clamped = Math.min(1, Math.max(0, Number(pct)));
         seekStream(clamped * ytState.duration, false);
       }
+      return;
+    }
+    if (hydratedResume && (hydratedResume.source === 'builtin' || hydratedResume.source === 'local') && layers.music.trackId === hydratedResume.trackId) {
+      const dur = Math.max(0, Number(layers.music.loopSec || hydratedResume.durationSec) || 0);
+      if (dur <= 0) return;
+      const clamped = Math.min(1, Math.max(0, Number(pct)));
+      const targetSec = clamped * dur;
+      layers.music.savedTime = targetSec;
+      hydratedResume.positionSec = targetSec;
+      emitProgress();
       return;
     }
     if (musicNativeEngine && layers.music.trackId) {
@@ -2775,6 +2860,143 @@ window.FocusAudio = (() => {
     }
   }
 
+  function hydratePaused(payload) {
+    if (!payload || !payload.source || !payload.trackId) return false;
+    const source = payload.source;
+    const pos = Math.max(0, Number(payload.positionSec) || 0);
+    const dur = Math.max(0, Number(payload.durationSec) || 0);
+
+    // Never auto-play, never load network streams, never touch NewPipeExtractor
+    clearLayer('music', { skipNativeStop: true });
+    stopStreamInternal(false, true);
+    lastError = '';
+    paused = true;
+    pausedAt = Date.now();
+
+    if (source === 'stream') {
+      const sm = payload.streamMeta;
+      if (!sm || (!sm.videoId && !sm.url)) return false;
+      primarySource = 'stream';
+      ytState.active = true;
+      ytState.nativeEngine = isNativeStreamAvailable();
+      ytState.videoId = sm.videoId || null;
+      ytState.playlistId = sm.playlistId || null;
+      ytState.channelId = sm.channelId || null;
+      ytState.title = sm.title || 'YouTube Stream';
+      ytState.uploader = sm.uploader || '';
+      ytState.thumbnailUrl = sm.thumbnailUrl || '';
+      ytState.url = sm.url || (sm.videoId ? `https://www.youtube.com/watch?v=${sm.videoId}` : '');
+      ytState.isLive = Boolean(sm.isLive);
+      ytState.loading = false;
+      ytState.error = '';
+      ytState.playerState = 2;
+      ytState.duration = sm.isLive ? 0 : dur;
+      ytState.currentTime = sm.isLive ? 0 : (dur > 0 ? Math.min(dur, pos) : pos);
+      hydratedResume = {
+        source: 'stream',
+        trackId: String(payload.trackId),
+        positionSec: ytState.currentTime,
+        durationSec: ytState.duration,
+        streamMeta: { ...sm }
+      };
+      emitStreamProgress();
+      emitProgress();
+      notify();
+      return true;
+    }
+
+    const trk = getTrack(payload.trackId);
+    if (!trk || trk.layer !== 'music') return false;
+    const resolvedDur = dur > 0 ? dur : (Number(trk.durationSec) || 0);
+    const clampedPos = resolvedDur > 0 ? Math.min(resolvedDur, pos) : pos;
+    primarySource = trk.local ? 'local' : 'builtin';
+    layers.music.trackId = trk.id;
+    layers.music.loopSec = resolvedDur;
+    layers.music.savedTime = clampedPos;
+    layers.music.rendering = false;
+    layers.music.needsReload = true;
+    musicNativeEngine = false;
+    musicNativeCurrentTime = clampedPos;
+    musicNativeDuration = resolvedDur;
+    musicNativePlaying = false;
+    musicNativeBuffering = false;
+    hydratedResume = {
+      source: primarySource,
+      trackId: trk.id,
+      positionSec: clampedPos,
+      durationSec: resolvedDur,
+      streamMeta: null
+    };
+    emitProgress();
+    notify();
+    return true;
+  }
+
+  function isHydratedPaused() {
+    return Boolean(hydratedResume);
+  }
+
+  function getLastPlaybackSnapshot() {
+    if (primarySource === 'stream' && ytState.active) {
+      const tid = ytState.videoId || ytState.url;
+      if (!tid) return null;
+      return {
+        source: 'stream',
+        trackId: String(tid),
+        positionSec: ytState.isLive ? 0 : Math.max(0, Number(ytState.currentTime) || 0),
+        durationSec: ytState.isLive ? 0 : Math.max(0, Number(ytState.duration) || 0),
+        streamMeta: {
+          videoId: ytState.videoId || null,
+          playlistId: ytState.playlistId || null,
+          channelId: ytState.channelId || null,
+          title: ytState.title || 'YouTube Stream',
+          uploader: ytState.uploader || '',
+          thumbnailUrl: ytState.thumbnailUrl || '',
+          url: ytState.url || (ytState.videoId ? `https://www.youtube.com/watch?v=${ytState.videoId}` : ''),
+          isLive: Boolean(ytState.isLive)
+        }
+      };
+    }
+    if (layers.music.trackId && (primarySource === 'builtin' || primarySource === 'local')) {
+      const p = getProgress();
+      return {
+        source: primarySource,
+        trackId: layers.music.trackId,
+        positionSec: Math.max(0, Number(p.currentTime) || 0),
+        durationSec: Math.max(0, Number(p.duration) || 0),
+        streamMeta: null
+      };
+    }
+    return null;
+  }
+
+  async function refreshTrackMetadata(trackId) {
+    if (!trackId) return;
+    if (layers.music.trackId === trackId) {
+      syncMediaSession();
+      const native = getNativeStreamPlugin();
+      const trk = getTrack(trackId);
+      // On native Android, update MediaSession title/artist immediately if actively playing local file
+      if (native && musicNativeEngine && !paused && trk && trk.local && trk.filePath && native.playLocalFile) {
+        const curSec = Math.max(0, Number(musicNativeCurrentTime) || 0);
+        try {
+          await native.playLocalFile({
+            filePath: trk.filePath,
+            title: trk.name,
+            artist: trk.artist || 'Local Audio',
+            artworkPath: trk.artworkPath || '',
+            loop: loopMode === 'one',
+            trackId: trk.id
+          });
+          if (curSec > 0.5 && native.seekTo) {
+            await native.seekTo({ seconds: curSec });
+          }
+        } catch (_) {}
+      }
+      notify();
+    }
+  }
+
   return {
     AUDIO_CACHE_NAME,
     DELETED_TRACK_IDS,
@@ -2811,6 +3033,10 @@ window.FocusAudio = (() => {
     play: toggleTrack,
     pause,
     resume,
+    hydratePaused,
+    isHydratedPaused,
+    getLastPlaybackSnapshot,
+    refreshTrackMetadata,
     stopLayer,
     stopAll,
     stop: stopAll,

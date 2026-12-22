@@ -29,6 +29,8 @@ window.FocusDB = (() => {
     streamPlaylists: [],
     musicShuffle: false,
     musicLoopMode: 'off',
+    musicSortPrefs: {},
+    lastPlayback: null,
     streamVolume: 75,
     streamMuted: false,
     soundVolume: 0.45,

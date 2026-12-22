@@ -267,9 +267,285 @@
     return { index: 0, item: queue.playOrder[0], restart: true };
   }
 
+  const VALID_SORT_MODES = ['custom', 'name-asc', 'name-desc', 'duration-asc', 'duration-desc', 'recent', 'artist'];
+  const SWIPE_TABS = ['events', 'timer', 'stats', 'music', 'settings'];
+
+  function normalizeSortMode(mode, allowArtist = false) {
+    const m = typeof mode === 'string' ? mode : 'custom';
+    if (!VALID_SORT_MODES.includes(m)) return 'custom';
+    if (m === 'artist' && !allowArtist) return 'custom';
+    return m;
+  }
+
+  function naturalCompare(a, b) {
+    return String(a ?? '').localeCompare(String(b ?? ''), undefined, {
+      numeric: true,
+      sensitivity: 'base'
+    });
+  }
+
+  function moveArrayItem(arr, fromIndex, toIndex) {
+    const out = Array.isArray(arr) ? arr.slice() : [];
+    if (out.length < 2) return out;
+    const from = Math.max(0, Math.min(out.length - 1, Number(fromIndex)));
+    const to = Math.max(0, Math.min(out.length - 1, Number(toIndex)));
+    if (from === to) return out;
+    const [item] = out.splice(from, 1);
+    out.splice(to, 0, item);
+    return out;
+  }
+
+  function sortItems(items, opts = {}) {
+    const list = Array.isArray(items) ? items.slice() : [];
+    if (list.length < 2) return list;
+
+    const sortMode = normalizeSortMode(opts.sortMode, true);
+    const customOrder = Array.isArray(opts.customOrder) ? opts.customOrder.map(String) : [];
+    const getId = opts.getId || ((x) => (x && x.id != null ? String(x.id) : ''));
+    const getTitle = opts.getTitle || ((x) => (x && (x.name || x.title)) || '');
+    const getDuration = opts.getDuration || ((x) => Number(x && x.durationSec) || 0);
+    const getRecent = opts.getRecent || ((x) => Number(x && (x.addedAt || x.updatedAt)) || 0);
+    const getArtist = opts.getArtist || ((x) => (x && (x.artist || x.uploader || '')) || '');
+
+    // Preserve original index for stable tie-breaking
+    const indexed = list.map((item, idx) => ({ item, idx }));
+
+    if (sortMode === 'custom') {
+      if (customOrder.length === 0) return list;
+      const rank = new Map();
+      customOrder.forEach((id, i) => {
+        if (!rank.has(id)) rank.set(id, i);
+      });
+      indexed.sort((a, b) => {
+        const ra = rank.has(getId(a.item)) ? rank.get(getId(a.item)) : Number.MAX_SAFE_INTEGER;
+        const rb = rank.has(getId(b.item)) ? rank.get(getId(b.item)) : Number.MAX_SAFE_INTEGER;
+        if (ra !== rb) return ra - rb;
+        return a.idx - b.idx;
+      });
+      return indexed.map((x) => x.item);
+    }
+
+    indexed.sort((a, b) => {
+      if (sortMode === 'name-asc') {
+        const c = naturalCompare(getTitle(a.item), getTitle(b.item));
+        return c !== 0 ? c : a.idx - b.idx;
+      }
+      if (sortMode === 'name-desc') {
+        const c = naturalCompare(getTitle(b.item), getTitle(a.item));
+        return c !== 0 ? c : a.idx - b.idx;
+      }
+      if (sortMode === 'duration-asc') {
+        const da = getDuration(a.item);
+        const db = getDuration(b.item);
+        const va = da > 0 ? da : Number.POSITIVE_INFINITY;
+        const vb = db > 0 ? db : Number.POSITIVE_INFINITY;
+        if (va !== vb) return va - vb;
+        const c = naturalCompare(getTitle(a.item), getTitle(b.item));
+        return c !== 0 ? c : a.idx - b.idx;
+      }
+      if (sortMode === 'duration-desc') {
+        const da = getDuration(a.item);
+        const db = getDuration(b.item);
+        if (da !== db) return db - da;
+        const c = naturalCompare(getTitle(a.item), getTitle(b.item));
+        return c !== 0 ? c : a.idx - b.idx;
+      }
+      if (sortMode === 'recent') {
+        const ra = getRecent(a.item);
+        const rb = getRecent(b.item);
+        if (ra !== rb) return rb - ra;
+        return a.idx - b.idx;
+      }
+      if (sortMode === 'artist') {
+        const c = naturalCompare(getArtist(a.item), getArtist(b.item));
+        if (c !== 0) return c;
+        const t = naturalCompare(getTitle(a.item), getTitle(b.item));
+        return t !== 0 ? t : a.idx - b.idx;
+      }
+      return a.idx - b.idx;
+    });
+
+    return indexed.map((x) => x.item);
+  }
+
+  /**
+   * Inserts a track immediately at `currentIndex + 1`, removing any duplicate further down `playOrder`.
+   * Works identically whether shuffle is ON or OFF.
+   */
+  function insertPlayNext(queue, rawItem) {
+    const norm = normalizeItem(rawItem);
+    if (!norm) return { queue, insertedIndex: -1, alreadyCurrent: false, added: false };
+    if (!queue) {
+      queue = createEmptyQueue({ scope: 'single' });
+    }
+    if (!Array.isArray(queue.baseOrder)) queue.baseOrder = [];
+    if (!Array.isArray(queue.playOrder)) queue.playOrder = [];
+
+    if (!queue.baseOrder.some((it) => sameItem(it, norm))) {
+      queue.baseOrder.push(norm);
+    }
+
+    if (queue.playOrder.length === 0) {
+      queue.playOrder = [norm];
+      queue.currentIndex = 0;
+      return { queue, insertedIndex: 0, alreadyCurrent: false, added: true };
+    }
+
+    const curIdx = Math.max(-1, Math.min(queue.playOrder.length - 1, queue.currentIndex));
+    const curItem = curIdx >= 0 ? queue.playOrder[curIdx] : null;
+    if (curItem && sameItem(curItem, norm)) {
+      return { queue, insertedIndex: curIdx, alreadyCurrent: true, added: false };
+    }
+
+    // Remove duplicates strictly after currentIndex
+    const head = curIdx >= 0 ? queue.playOrder.slice(0, curIdx + 1) : [];
+    const tail = queue.playOrder.slice(curIdx + 1).filter((it) => !sameItem(it, norm));
+    queue.playOrder = [...head, norm, ...tail];
+    queue.currentIndex = curIdx;
+    const insertedIndex = curIdx + 1;
+    return { queue, insertedIndex, alreadyCurrent: false, added: true };
+  }
+
+  /**
+   * Removes an item from `playOrder` by index, keeping `currentIndex` consistent.
+   */
+  function removeAt(queue, index) {
+    if (!queue || !Array.isArray(queue.playOrder)) return { queue, removed: null };
+    const idx = Number(index);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= queue.playOrder.length) {
+      return { queue, removed: null };
+    }
+    const [removed] = queue.playOrder.splice(idx, 1);
+    if (queue.playOrder.length === 0) {
+      queue.currentIndex = -1;
+    } else if (idx < queue.currentIndex) {
+      queue.currentIndex -= 1;
+    } else if (idx === queue.currentIndex) {
+      queue.currentIndex = Math.min(queue.currentIndex, queue.playOrder.length - 1);
+    }
+    return { queue, removed };
+  }
+
+  /**
+   * Reorders an upcoming track inside `playOrder` without disturbing `currentIndex` or audio playback.
+   */
+  function moveUpcoming(queue, fromIndex, toIndex) {
+    if (!queue || !Array.isArray(queue.playOrder)) return queue;
+    const minIdx = Math.max(0, queue.currentIndex + 1);
+    const maxIdx = queue.playOrder.length - 1;
+    if (minIdx >= maxIdx) return queue;
+    const from = Number(fromIndex);
+    const to = Number(toIndex);
+    if (!Number.isInteger(from) || !Number.isInteger(to)) return queue;
+    if (from < minIdx || from > maxIdx) return queue;
+    const clampedTo = Math.max(minIdx, Math.min(maxIdx, to));
+    if (from === clampedTo) return queue;
+    queue.playOrder = moveArrayItem(queue.playOrder, from, clampedTo);
+    return queue;
+  }
+
+  /**
+   * Updates `queue.baseOrder` and, when unshuffled, updates `queue.playOrder`
+   * while keeping `currentTrackId` anchored with zero playback interruption.
+   */
+  function syncUnshuffledOrder(queue, orderedItems, currentTrackId = null) {
+    if (!queue) return createEmptyQueue();
+    const seen = new Set();
+    const nextBase = [];
+    for (const raw of orderedItems || []) {
+      const norm = normalizeItem(raw);
+      if (!norm) continue;
+      const key = `${norm.source}:${norm.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      nextBase.push(norm);
+    }
+    const prevCur = getCurrentItem(queue);
+    const anchorId = currentTrackId != null ? String(currentTrackId) : (prevCur ? prevCur.id : null);
+    queue.baseOrder = nextBase;
+
+    if (!queue.shuffle) {
+      queue.playOrder = nextBase.slice();
+      if (anchorId) {
+        const idx = queue.playOrder.findIndex((it) => it.id === anchorId);
+        queue.currentIndex = idx >= 0 ? idx : (queue.playOrder.length > 0 ? 0 : -1);
+      } else {
+        queue.currentIndex = queue.playOrder.length > 0 ? Math.min(Math.max(0, queue.currentIndex), queue.playOrder.length - 1) : -1;
+      }
+    }
+    return queue;
+  }
+
+  /**
+   * Pure 5-tab swipe navigation target calculator (Events <-> Timer <-> Stats <-> Music <-> Settings).
+   */
+  function resolveSwipeTarget(currentView, dx, dy, dt, opts = {}) {
+    const tabs = Array.isArray(opts.tabs) && opts.tabs.length > 0 ? opts.tabs : SWIPE_TABS;
+    if (opts.blocked) return null;
+    if (dt > 650) return null;
+    if (Math.abs(dx) <= Math.abs(dy) * 1.4) return null;
+    const minDist = dt < 220 ? 36 : 54;
+    if (Math.abs(dx) < minDist) return null;
+    const curIdx = tabs.indexOf(currentView);
+    if (curIdx < 0) return null;
+    if (dx < 0 && curIdx < tabs.length - 1) return tabs[curIdx + 1];
+    if (dx > 0 && curIdx > 0) return tabs[curIdx - 1];
+    return null;
+  }
+
+  /**
+   * Smart Resume serialization & validation helpers.
+   */
+  function serializeLastPlayback(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const source = raw.source === 'stream' ? 'stream' : (raw.source === 'local' ? 'local' : (raw.source === 'builtin' ? 'builtin' : null));
+    const trackId = raw.trackId ? String(raw.trackId) : '';
+    if (!source || !trackId) return null;
+    const durationSec = Math.max(0, Number(raw.durationSec) || 0);
+    const rawPos = Math.max(0, Number(raw.positionSec) || 0);
+    const positionSec = durationSec > 0 ? Math.min(durationSec, rawPos) : rawPos;
+    const out = {
+      source,
+      trackId,
+      scope: raw.scope ? String(raw.scope) : source,
+      playlistId: raw.playlistId ? String(raw.playlistId) : null,
+      positionSec: Math.round(positionSec * 10) / 10,
+      durationSec: Math.round(durationSec * 10) / 10,
+      streamMeta: null,
+      updatedAt: Number(raw.updatedAt) || Date.now()
+    };
+    if (source === 'stream' && raw.streamMeta && typeof raw.streamMeta === 'object') {
+      const sm = raw.streamMeta;
+      out.streamMeta = {
+        videoId: sm.videoId ? String(sm.videoId) : null,
+        playlistId: sm.playlistId ? String(sm.playlistId) : null,
+        channelId: sm.channelId ? String(sm.channelId) : null,
+        title: sm.title ? String(sm.title) : 'YouTube Stream',
+        uploader: sm.uploader ? String(sm.uploader) : '',
+        thumbnailUrl: sm.thumbnailUrl ? String(sm.thumbnailUrl) : '',
+        url: sm.url ? String(sm.url) : '',
+        isLive: Boolean(sm.isLive)
+      };
+    }
+    return out;
+  }
+
+  function parseLastPlayback(raw) {
+    const parsed = serializeLastPlayback(raw);
+    if (!parsed) return null;
+    if (parsed.source === 'stream' && !parsed.streamMeta) return null;
+    return parsed;
+  }
+
   return {
     VALID_LOOP_MODES,
+    VALID_SORT_MODES,
+    SWIPE_TABS,
     normalizeLoopMode,
+    normalizeSortMode,
+    naturalCompare,
+    moveArrayItem,
+    sortItems,
     fisherYatesShuffle,
     reshuffleAvoidingFirst,
     createEmptyQueue,
@@ -280,6 +556,13 @@
     getCurrentItem,
     syncCurrentTrack,
     advanceNext,
-    stepPrev
+    stepPrev,
+    insertPlayNext,
+    removeAt,
+    moveUpcoming,
+    syncUnshuffledOrder,
+    resolveSwipeTarget,
+    serializeLastPlayback,
+    parseLastPlayback
   };
 });

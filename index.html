@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=22" />
+  <link rel="stylesheet" href="./styles.css?v=23" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -209,6 +209,7 @@
           <div class="audio-mixer-head">
             <span class="audio-mixer-title">ACTIVE MIX <span class="tabular" id="mix-count-label"></span></span>
             <div class="row-actions mix-head-actions">
+              <button type="button" class="obs-btn obs-btn-xs" id="audio-btn-queue" aria-label="Open Up Next queue">Queue</button>
               <button type="button" class="obs-btn obs-btn-xs hidden" id="audio-btn-save-mix">Save Mix</button>
               <button type="button" class="obs-btn obs-btn-xs hidden" id="audio-btn-stop">Stop All</button>
             </div>
@@ -277,7 +278,7 @@
 
         <div class="audio-genres music-genres" id="audio-genres" role="tablist" aria-label="Music categories"></div>
 
-        <!-- BUILT-IN STUDIO BANNER + MOOD FILTER PILLS -->
+        <!-- BUILT-IN STUDIO BANNER + MOOD FILTER PILLS + SORT/REORDER -->
         <div class="music-builtin-header-wrap hidden" id="music-builtin-subfilters-row">
           <div class="obs-banner">
             <div class="obs-banner-meta">
@@ -292,9 +293,13 @@
               <button type="button" class="obs-btn music-scope-loop-btn" id="music-btn-loop-builtin" aria-pressed="false" title="Cycle loop mode for Built-in tracks">Loop</button>
             </div>
           </div>
-          <div class="music-pill-bar" id="music-builtin-subfilters" role="tablist" aria-label="Built-in moods"></div>
+          <div class="music-filter-tools-row">
+            <div class="music-pill-bar" id="music-builtin-subfilters" role="tablist" aria-label="Built-in moods"></div>
+            <div class="music-scope-tools" id="builtin-scope-tools"></div>
+          </div>
         </div>
 
+        <div class="music-scope-tools-standalone hidden" id="favorites-scope-tools"></div>
         <div class="audio-track-list music-track-list" id="audio-track-list"></div>
 
         <!-- PRIVATE ON-DEVICE LOCAL FILES PANEL -->
@@ -305,6 +310,7 @@
               <div class="obs-banner-sub" id="local-audio-hint">Stored privately offline · Excluded from JSON backups</div>
             </div>
             <div class="obs-banner-actions">
+              <button type="button" class="obs-btn" id="local-audio-select-btn" aria-pressed="false" title="Select multiple local tracks">Select</button>
               <button type="button" class="obs-btn music-scope-shuffle-btn" id="local-audio-shuffle-btn" title="Shuffle all Local tracks">
                 <span class="obs-btn-icon" id="music-shuffle-local-icon" aria-hidden="true"></span>
                 <span>Shuffle</span>
@@ -313,10 +319,14 @@
             </div>
             <input type="file" id="local-audio-input" accept="audio/*" multiple class="hidden" />
           </div>
-          <div class="playlist-tabs-bar music-pill-bar" id="local-playlist-tabs"></div>
+          <div class="music-filter-tools-row">
+            <div class="playlist-tabs-bar music-pill-bar" id="local-playlist-tabs"></div>
+            <div class="music-scope-tools" id="local-scope-tools"></div>
+          </div>
           <div class="playlist-manage-bar hidden" id="local-playlist-manage">
             <span class="playlist-manage-title" id="local-playlist-label">Playlist</span>
             <div class="playlist-manage-actions">
+              <div class="music-scope-tools" id="local-pl-scope-tools"></div>
               <button type="button" class="obs-btn obs-btn-xs playlist-scope-btn" id="local-pl-shuffle" title="Shuffle this playlist">Shuffle</button>
               <button type="button" class="obs-btn obs-btn-xs playlist-scope-btn" id="local-pl-loop" aria-pressed="false" title="Loop this playlist">Loop</button>
               <button type="button" class="obs-btn obs-btn-xs" id="local-pl-rename">Rename</button>
@@ -346,10 +356,12 @@
             <div class="playlist-tabs-bar music-pill-bar" id="stream-playlist-tabs"></div>
             <button type="button" class="obs-btn obs-btn-xs stream-pl-add-btn" id="stream-pl-add-btn">+ Playlist</button>
           </div>
+          <div class="music-scope-tools-standalone" id="stream-scope-tools"></div>
 
           <div class="playlist-manage-bar hidden" id="stream-playlist-manage">
             <span class="playlist-manage-title" id="stream-playlist-label">Playlist</span>
             <div class="playlist-manage-actions">
+              <div class="music-scope-tools" id="stream-pl-scope-tools"></div>
               <button type="button" class="obs-btn obs-btn-xs hidden" id="stream-pl-add-current">+ Current</button>
               <button type="button" class="obs-btn obs-btn-xs" id="stream-pl-rename">Rename</button>
               <button type="button" class="obs-btn obs-btn-xs obs-btn-danger" id="stream-pl-delete">Delete ×</button>
@@ -506,7 +518,7 @@
 
       <div class="settings-row">
         <div class="settings-row-info">
-          <div class="settings-key" id="set-app-version">App cache (v22)</div>
+          <div class="settings-key" id="set-app-version">App cache (v23)</div>
           <div class="settings-sub" id="set-app-version-sub">Reload latest files without touching your study data</div>
         </div>
         <button class="text-action" id="btn-force-refresh">Force Refresh</button>
@@ -792,6 +804,61 @@
     </div>
   </div>
 
+  <!-- BATCH MULTI-SELECT BAR (LOCAL TAB) -->
+  <div class="local-batch-bar hidden" id="local-batch-bar" role="region" aria-label="Selected local tracks actions">
+    <span class="local-batch-count tabular" id="local-batch-count">0 selected</span>
+    <div class="local-batch-actions">
+      <button type="button" class="obs-btn obs-btn-xs" id="local-batch-add-pl">+ Add to Playlist</button>
+      <button type="button" class="obs-btn obs-btn-xs obs-btn-danger" id="local-batch-delete">Delete</button>
+      <button type="button" class="obs-btn obs-btn-xs" id="local-batch-done">Done</button>
+    </div>
+  </div>
+
+  <!-- OBSIDIAN COMPACT TOAST -->
+  <div class="obs-toast hidden" id="obs-toast" role="status" aria-live="polite"></div>
+
+  <!-- FLOATING ROW ACTIONS MENU (⋯) -->
+  <div class="obs-row-menu hidden" id="obs-row-menu" role="menu"></div>
+
+  <!-- MODAL: UP NEXT QUEUE DRAWER -->
+  <div class="modal-backdrop modal-backdrop-sheet hidden" id="modal-queue" role="dialog" aria-modal="true" aria-labelledby="queue-modal-title">
+    <div class="obs-sheet queue-sheet">
+      <div class="obs-sheet-head">
+        <div class="obs-sheet-title-wrap">
+          <h2 class="obs-sheet-title" id="queue-modal-title">Up Next</h2>
+          <span class="obs-sheet-sub tabular" id="queue-modal-meta">0 tracks</span>
+        </div>
+        <button type="button" class="obs-btn obs-btn-xs" id="queue-btn-close">Close</button>
+      </div>
+      <div class="obs-sheet-body queue-sheet-body" id="queue-sheet-body">
+        <div class="queue-section-label">NOW PLAYING</div>
+        <div id="queue-now-playing-slot"></div>
+        <div class="queue-section-head">
+          <span class="queue-section-label">UP NEXT <span class="tabular" id="queue-upcoming-count"></span></span>
+        </div>
+        <div class="queue-upcoming-list" id="queue-upcoming-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: LOCAL TRACK QUICK RENAME -->
+  <div class="modal-backdrop hidden" id="modal-track-rename" role="dialog" aria-modal="true" aria-labelledby="tr-modal-title">
+    <div class="obs-dialog">
+      <h2 class="obs-dialog-title" id="tr-modal-title">Rename Track</h2>
+      <label class="obs-field-label" for="tr-input-title">Title</label>
+      <input type="text" class="obs-input" id="tr-input-title" placeholder="Track title" maxlength="100" />
+      <label class="obs-field-label" for="tr-input-artist">Artist</label>
+      <input type="text" class="obs-input" id="tr-input-artist" placeholder="Artist" maxlength="80" />
+      <div class="obs-dialog-actions">
+        <span></span>
+        <div class="obs-dialog-actions-right">
+          <button type="button" class="obs-btn obs-btn-xs" id="tr-btn-cancel">Cancel</button>
+          <button type="button" class="obs-btn obs-btn-xs obs-btn-primary" id="tr-btn-save">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- PERSISTENT YOUTUBE PLAYER HOST: Never reparented, never destroyed, never display:none -->
   <div id="yt-persistent-host" class="yt-persistent-host" aria-hidden="true">
     <div id="yt-player-mount"></div>
@@ -805,13 +872,13 @@
     </div>
   </div>
 
-  <script src="./icons.js?v=22"></script>
-  <script src="./db.js?v=22"></script>
-  <script src="./queue.js?v=22"></script>
-  <script src="./audio.js?v=22"></script>
-  <script src="./stats-day.js?v=22"></script>
-  <script src="./stats-macro.js?v=22"></script>
-  <script src="./stats-extra.js?v=22"></script>
-  <script src="./app.js?v=22"></script>
+  <script src="./icons.js?v=23"></script>
+  <script src="./db.js?v=23"></script>
+  <script src="./queue.js?v=23"></script>
+  <script src="./audio.js?v=23"></script>
+  <script src="./stats-day.js?v=23"></script>
+  <script src="./stats-macro.js?v=23"></script>
+  <script src="./stats-extra.js?v=23"></script>
+  <script src="./app.js?v=23"></script>
 </body>
 </html>
