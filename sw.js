@@ -1,32 +1,21 @@
-const CACHE_NAME = 'focus-os-v24';
+const CACHE_NAME = 'focus-os-v25';
 const AUDIO_CACHE_NAME = 'focus-os-audio-v1';
+const FONT_CACHE_NAME = 'focus-os-fonts-v1';
 
-// Core app shell + bundled offline fonts — .opus audio tracks & tracks.json stay out of initial precache
+// Core app shell — bundled offline fonts (.woff2) & .opus audio tracks use on-demand cache-first
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=24',
-  './icons.js?v=24',
-  './db.js?v=24',
-  './fonts.js?v=24',
-  './queue.js?v=24',
-  './audio.js?v=24',
-  './stats-day.js?v=24',
-  './stats-macro.js?v=24',
-  './stats-extra.js?v=24',
-  './app.js?v=24',
-  './assets/fonts/inter-var.woff2',
-  './assets/fonts/poppins-400.woff2',
-  './assets/fonts/poppins-500.woff2',
-  './assets/fonts/poppins-600.woff2',
-  './assets/fonts/montserrat-var.woff2',
-  './assets/fonts/dm-sans-var.woff2',
-  './assets/fonts/space-grotesk-var.woff2',
-  './assets/fonts/outfit-var.woff2',
-  './assets/fonts/jetbrains-mono-var.woff2',
-  './assets/fonts/ibm-plex-mono-400.woff2',
-  './assets/fonts/ibm-plex-mono-500.woff2',
-  './assets/fonts/playfair-display-var.woff2',
+  './styles.css?v=25',
+  './icons.js?v=25',
+  './db.js?v=25',
+  './fonts.js?v=25',
+  './queue.js?v=25',
+  './audio.js?v=25',
+  './stats-day.js?v=25',
+  './stats-macro.js?v=25',
+  './stats-extra.js?v=25',
+  './app.js?v=25',
   './studycon-knight.webp?v=8',
   './studycon-general.webp?v=8',
   './studycon-hamster-white.webp?v=8',
@@ -58,7 +47,7 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  const keep = new Set([CACHE_NAME, AUDIO_CACHE_NAME]);
+  const keep = new Set([CACHE_NAME, AUDIO_CACHE_NAME, FONT_CACHE_NAME]);
   e.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.filter((k) => !keep.has(k)).map((k) => caches.delete(k)))
@@ -105,6 +94,23 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const reqUrl = new URL(e.request.url);
   if (reqUrl.origin !== self.location.origin) return;
+
+  // Smart offline font cache: Cache-First from dedicated focus-os-fonts-v1 store
+  if (reqUrl.pathname.includes('/assets/fonts/') && reqUrl.pathname.endsWith('.woff2')) {
+    e.respondWith(
+      caches.open(FONT_CACHE_NAME).then(async (cache) => {
+        const cleanUrl = `${reqUrl.origin}${reqUrl.pathname}`;
+        const cached = (await cache.match(cleanUrl)) || (await cache.match(e.request, { ignoreSearch: true }));
+        if (cached) return cached;
+        const res = await fetch(e.request);
+        if (res && res.ok) {
+          cache.put(cleanUrl, res.clone());
+        }
+        return res;
+      })
+    );
+    return;
+  }
 
   // Smart offline audio cache: Cache-First from dedicated focus-os-audio-v1 store
   if (reqUrl.pathname.includes('/assets/audio/') && reqUrl.pathname.endsWith('.opus')) {

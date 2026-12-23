@@ -11,7 +11,8 @@ window.FocusDB = (() => {
     autoCalibrate: true,
     uiScale: 1.0,
     timerScale: 1.0,
-    letterSpacing: 0
+    letterSpacing: 0,
+    favorites: []
   };
 
   const DEFAULT_SETTINGS = {

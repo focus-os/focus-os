@@ -1,5 +1,12 @@
-// Focus OS — Zero-Lag Font Engine, Proportion Calibrator & Zero-Jitter Timer Guard
+// Focus OS — 66-Font 8-Genre Offline Engine, DOM tnum Detector & Lazy Loader
 window.FocusFonts = (() => {
+  const REMOVED_FONT_IDS = new Set([
+    'jetbrains-mono',
+    'ibm-plex-mono',
+    'poppins',
+    'montserrat'
+  ]);
+
   const DEFAULT_TYPOGRAPHY = {
     uiFontId: 'roboto',
     timerFontId: 'roboto',
@@ -7,36 +14,131 @@ window.FocusFonts = (() => {
     autoCalibrate: true,
     uiScale: 1.0,
     timerScale: 1.0,
-    letterSpacing: 0
+    letterSpacing: 0,
+    favorites: []
   };
 
-  const PRESETS = [
-    { id: 'roboto',           name: 'Roboto',           category: 'Sans',  files: [], note: 'Default' },
-    { id: 'inter',            name: 'Inter',            category: 'Sans',  files: [{ url: './assets/fonts/inter-var.woff2', weight: '300 700' }] },
-    { id: 'poppins',          name: 'Poppins',          category: 'Sans',  files: [{ url: './assets/fonts/poppins-400.woff2', weight: '400' }, { url: './assets/fonts/poppins-500.woff2', weight: '500' }, { url: './assets/fonts/poppins-600.woff2', weight: '600' }] },
-    { id: 'montserrat',       name: 'Montserrat',       category: 'Sans',  files: [{ url: './assets/fonts/montserrat-var.woff2', weight: '300 700' }] },
-    { id: 'dm-sans',          name: 'DM Sans',          category: 'Sans',  files: [{ url: './assets/fonts/dm-sans-var.woff2', weight: '300 700' }] },
-    { id: 'space-grotesk',    name: 'Space Grotesk',    category: 'Sans',  files: [{ url: './assets/fonts/space-grotesk-var.woff2', weight: '300 700' }] },
-    { id: 'outfit',           name: 'Outfit',           category: 'Sans',  files: [{ url: './assets/fonts/outfit-var.woff2', weight: '300 700' }] },
-    { id: 'jetbrains-mono',   name: 'JetBrains Mono',   category: 'Mono',  files: [{ url: './assets/fonts/jetbrains-mono-var.woff2', weight: '300 700' }] },
-    { id: 'ibm-plex-mono',    name: 'IBM Plex Mono',    category: 'Mono',  files: [{ url: './assets/fonts/ibm-plex-mono-400.woff2', weight: '400' }, { url: './assets/fonts/ibm-plex-mono-500.woff2', weight: '500' }] },
-    { id: 'playfair-display', name: 'Playfair Display', category: 'Serif', files: [{ url: './assets/fonts/playfair-display-var.woff2', weight: '400 700' }] }
+  const GENRES = [
+    { id: 'obsidian',   label: 'Obsidian UI' },
+    { id: 'geometric',  label: 'Geometric' },
+    { id: 'watchface',  label: 'Watchface' },
+    { id: 'expressive', label: 'Expressive' },
+    { id: 'editorial',  label: 'Editorial' },
+    { id: 'cyberpunk',  label: 'Cyberpunk' },
+    { id: 'soft',       label: 'Soft & Anime' },
+    { id: 'gothic',     label: 'Gothic' }
   ];
 
-  // In-memory caches for zero-lag synchronous switching
-  const rawLoadedMap = new Map();     // fontId -> { family, loaded: bool, sources: [{url, weight, format}] }
+  const PAIRINGS = [
+    { id: 'obsidian-native',  name: 'Obsidian Native',  uiFontId: 'geist',          timerFontId: 'barlow' },
+    { id: 'braun-instrument', name: 'Braun Instrument', uiFontId: 'inter',          timerFontId: 'barlow-condensed' },
+    { id: 'dark-academia',    name: 'Dark Academia',    uiFontId: 'hanken-grotesk', timerFontId: 'instrument-serif' },
+    { id: 'night-watch',      name: 'Night Watch',      uiFontId: 'dm-sans',        timerFontId: 'space-grotesk' },
+    { id: 'cyberpunk-hud',    name: 'Cyberpunk HUD',    uiFontId: 'saira',          timerFontId: 'oxanium' },
+    { id: 'soft-lofi',        name: 'Soft Lofi',        uiFontId: 'nunito',         timerFontId: 'quicksand' },
+    { id: 'dark-gothic',      name: 'Dark Gothic',      uiFontId: 'newsreader',     timerFontId: 'grenze-gotisch' },
+    { id: 'study-journal',    name: 'Study Journal',    uiFontId: 'outfit',         timerFontId: 'fraunces' }
+  ];
+
+  const PRESETS = [
+    // 1) Obsidian UI (10)
+    { id: 'roboto',            name: 'Roboto',            genre: 'obsidian',   vibe: 'Default Clean',   files: [] },
+    { id: 'geist',             name: 'Geist',             genre: 'obsidian',   vibe: 'Vercel Sharp',    files: [{ url: './assets/fonts/geist.woff2', weight: '400 600' }] },
+    { id: 'inter',             name: 'Inter',             genre: 'obsidian',   vibe: 'Crisp UI',        files: [{ url: './assets/fonts/inter.woff2', weight: '400 600' }] },
+    { id: 'dm-sans',           name: 'DM Sans',           genre: 'obsidian',   vibe: 'Calm Minimal',    files: [{ url: './assets/fonts/dm-sans.woff2', weight: '400 600' }] },
+    { id: 'plus-jakarta-sans', name: 'Plus Jakarta Sans', genre: 'obsidian',   vibe: 'Warm Modern',     files: [{ url: './assets/fonts/plus-jakarta-sans.woff2', weight: '400 600' }] },
+    { id: 'instrument-sans',   name: 'Instrument Sans',   genre: 'obsidian',   vibe: 'Studio Crisp',    files: [{ url: './assets/fonts/instrument-sans.woff2', weight: '400 600' }] },
+    { id: 'hanken-grotesk',    name: 'Hanken Grotesk',    genre: 'obsidian',   vibe: 'Clean Swiss',     files: [{ url: './assets/fonts/hanken-grotesk.woff2', weight: '400 600' }] },
+    { id: 'public-sans',       name: 'Public Sans',       genre: 'obsidian',   vibe: 'Neutral Stark',   files: [{ url: './assets/fonts/public-sans.woff2', weight: '400 600' }] },
+    { id: 'onest',             name: 'Onest',             genre: 'obsidian',   vibe: 'Balanced Neo',    files: [{ url: './assets/fonts/onest.woff2', weight: '400 600' }] },
+    { id: 'work-sans',         name: 'Work Sans',         genre: 'obsidian',   vibe: 'Open Light',      files: [{ url: './assets/fonts/work-sans.woff2', weight: '400 600' }] },
+
+    // 2) Sleek Geometric (9)
+    { id: 'manrope',           name: 'Manrope',           genre: 'geometric',  vibe: 'Precision Geo',   files: [{ url: './assets/fonts/manrope.woff2', weight: '400 600' }] },
+    { id: 'outfit',            name: 'Outfit',            genre: 'geometric',  vibe: 'Sleek Smooth',    files: [{ url: './assets/fonts/outfit.woff2', weight: '400 600' }] },
+    { id: 'jost',              name: 'Jost',              genre: 'geometric',  vibe: 'Bauhaus Pure',    files: [{ url: './assets/fonts/jost.woff2', weight: '400 600' }] },
+    { id: 'sora',              name: 'Sora',              genre: 'geometric',  vibe: 'Modern Digital',  files: [{ url: './assets/fonts/sora.woff2', weight: '400 600' }] },
+    { id: 'urbanist',          name: 'Urbanist',          genre: 'geometric',  vibe: 'Airy Thin',       files: [{ url: './assets/fonts/urbanist.woff2', weight: '400 600' }] },
+    { id: 'figtree',           name: 'Figtree',           genre: 'geometric',  vibe: 'Clean Friendly',  files: [{ url: './assets/fonts/figtree.woff2', weight: '400 600' }] },
+    { id: 'lexend',            name: 'Lexend',            genre: 'geometric',  vibe: 'Easy Reading',    files: [{ url: './assets/fonts/lexend.woff2', weight: '400 600' }] },
+    { id: 'albert-sans',       name: 'Albert Sans',       genre: 'geometric',  vibe: 'Nordic Crisp',    files: [{ url: './assets/fonts/albert-sans.woff2', weight: '400 600' }] },
+    { id: 'red-hat-display',   name: 'Red Hat Display',   genre: 'geometric',  vibe: 'Bold Geo',        files: [{ url: './assets/fonts/red-hat-display.woff2', weight: '400 600' }] },
+
+    // 3) Watchface & Condensed (9)
+    { id: 'barlow',            name: 'Barlow',            genre: 'watchface',  vibe: 'Braun Clock',     files: [{ url: './assets/fonts/barlow.woff2', weight: '400' }] },
+    { id: 'barlow-condensed',  name: 'Barlow Condensed',  genre: 'watchface',  vibe: 'Tall Chrono',     files: [{ url: './assets/fonts/barlow-condensed.woff2', weight: '400' }] },
+    { id: 'space-grotesk',     name: 'Space Grotesk',     genre: 'watchface',  vibe: 'Tech Sharp',      files: [{ url: './assets/fonts/space-grotesk.woff2', weight: '400 600' }] },
+    { id: 'syne',              name: 'Syne',              genre: 'watchface',  vibe: 'Wide Avant',      files: [{ url: './assets/fonts/syne.woff2', weight: '400 600' }] },
+    { id: 'oswald',            name: 'Oswald',            genre: 'watchface',  vibe: 'Tall Poster',     files: [{ url: './assets/fonts/oswald.woff2', weight: '400 600' }] },
+    { id: 'antonio',           name: 'Antonio',           genre: 'watchface',  vibe: 'Slim Counter',    files: [{ url: './assets/fonts/antonio.woff2', weight: '400 600' }] },
+    { id: 'saira-condensed',   name: 'Saira Condensed',   genre: 'watchface',  vibe: 'Sport Dash',      files: [{ url: './assets/fonts/saira-condensed.woff2', weight: '400' }] },
+    { id: 'archivo-narrow',    name: 'Archivo Narrow',    genre: 'watchface',  vibe: 'Tight Editorial', files: [{ url: './assets/fonts/archivo-narrow.woff2', weight: '400 600' }] },
+    { id: 'rajdhani',          name: 'Rajdhani',          genre: 'watchface',  vibe: 'Square Mech',     files: [{ url: './assets/fonts/rajdhani.woff2', weight: '500' }] },
+
+    // 4) Expressive Sans (8)
+    { id: 'bricolage-grotesque', name: 'Bricolage Grotesque', genre: 'expressive', vibe: 'Quirky Modern',   files: [{ url: './assets/fonts/bricolage-grotesque.woff2', weight: '400 600' }] },
+    { id: 'darker-grotesque',    name: 'Darker Grotesque',    genre: 'expressive', vibe: 'Sharp Editorial', files: [{ url: './assets/fonts/darker-grotesque.woff2', weight: '400 600' }] },
+    { id: 'unbounded',           name: 'Unbounded',           genre: 'expressive', vibe: 'Wide Futuristic', files: [{ url: './assets/fonts/unbounded.woff2', weight: '400 600' }] },
+    { id: 'gabarito',            name: 'Gabarito',            genre: 'expressive', vibe: 'Crisp Punchy',    files: [{ url: './assets/fonts/gabarito.woff2', weight: '400 600' }] },
+    { id: 'schibsted-grotesk',   name: 'Schibsted Grotesk',   genre: 'expressive', vibe: 'High Contrast',   files: [{ url: './assets/fonts/schibsted-grotesk.woff2', weight: '400 600' }] },
+    { id: 'commissioner',        name: 'Commissioner',        genre: 'expressive', vibe: 'Sculpted Sans',   files: [{ url: './assets/fonts/commissioner.woff2', weight: '400 600' }] },
+    { id: 'rubik',               name: 'Rubik',               genre: 'expressive', vibe: 'Soft Corner',     files: [{ url: './assets/fonts/rubik.woff2', weight: '400 600' }] },
+    { id: 'mulish',              name: 'Mulish',              genre: 'expressive', vibe: 'Light Minimal',   files: [{ url: './assets/fonts/mulish.woff2', weight: '400 600' }] },
+
+    // 5) Editorial & Dark Academia (10)
+    { id: 'instrument-serif',   name: 'Instrument Serif',   genre: 'editorial', vibe: 'High Fashion',   files: [{ url: './assets/fonts/instrument-serif.woff2', weight: '400' }] },
+    { id: 'newsreader',         name: 'Newsreader',         genre: 'editorial', vibe: 'Quiet Book',     files: [{ url: './assets/fonts/newsreader.woff2', weight: '400 600' }] },
+    { id: 'playfair-display',   name: 'Playfair Display',   genre: 'editorial', vibe: 'Classic Luxury', files: [{ url: './assets/fonts/playfair-display.woff2', weight: '400 600' }] },
+    { id: 'cormorant-garamond', name: 'Cormorant Garamond', genre: 'editorial', vibe: 'Delicate Ink',   files: [{ url: './assets/fonts/cormorant-garamond.woff2', weight: '400 600' }] },
+    { id: 'fraunces',           name: 'Fraunces',           genre: 'editorial', vibe: 'Warm Soft Serif',files: [{ url: './assets/fonts/fraunces.woff2', weight: '400 600' }] },
+    { id: 'bodoni-moda',        name: 'Bodoni Moda',        genre: 'editorial', vibe: 'Magazine Sharp', files: [{ url: './assets/fonts/bodoni-moda.woff2', weight: '400 600' }] },
+    { id: 'libre-baskerville',  name: 'Libre Baskerville',  genre: 'editorial', vibe: 'Crisp Print',    files: [{ url: './assets/fonts/libre-baskerville.woff2', weight: '400' }] },
+    { id: 'lora',               name: 'Lora',               genre: 'editorial', vibe: 'Balanced Literary', files: [{ url: './assets/fonts/lora.woff2', weight: '400 600' }] },
+    { id: 'crimson-pro',        name: 'Crimson Pro',        genre: 'editorial', vibe: 'Academic Calm',  files: [{ url: './assets/fonts/crimson-pro.woff2', weight: '400 600' }] },
+    { id: 'eb-garamond',        name: 'EB Garamond',        genre: 'editorial', vibe: 'Antique Scholar',files: [{ url: './assets/fonts/eb-garamond.woff2', weight: '400 600' }] },
+
+    // 6) Cyberpunk & Sci-Fi HUD (8)
+    { id: 'orbitron',     name: 'Orbitron',     genre: 'cyberpunk', vibe: 'Neon HUD',       files: [{ url: './assets/fonts/orbitron.woff2', weight: '400 600' }] },
+    { id: 'michroma',     name: 'Michroma',     genre: 'cyberpunk', vibe: 'Wide Cockpit',   files: [{ url: './assets/fonts/michroma.woff2', weight: '400' }] },
+    { id: 'oxanium',      name: 'Oxanium',      genre: 'cyberpunk', vibe: 'Sharp Cyber',    files: [{ url: './assets/fonts/oxanium.woff2', weight: '400 600' }] },
+    { id: 'audiowide',    name: 'Audiowide',    genre: 'cyberpunk', vibe: 'Synth Wave',     files: [{ url: './assets/fonts/audiowide.woff2', weight: '400' }] },
+    { id: 'exo-2',        name: 'Exo 2',        genre: 'cyberpunk', vibe: 'Sleek Aero',     files: [{ url: './assets/fonts/exo-2.woff2', weight: '400 600' }] },
+    { id: 'jura',         name: 'Jura',         genre: 'cyberpunk', vibe: 'Clean Tech',     files: [{ url: './assets/fonts/jura.woff2', weight: '400 600' }] },
+    { id: 'saira',        name: 'Saira',        genre: 'cyberpunk', vibe: 'Racing Digital', files: [{ url: './assets/fonts/saira.woff2', weight: '400 600' }] },
+    { id: 'chakra-petch', name: 'Chakra Petch', genre: 'cyberpunk', vibe: 'Mecha Angular',  files: [{ url: './assets/fonts/chakra-petch.woff2', weight: '400' }] },
+
+    // 7) Soft, Lofi & Anime (6)
+    { id: 'quicksand',    name: 'Quicksand',    genre: 'soft', vibe: 'Soft Round',    files: [{ url: './assets/fonts/quicksand.woff2', weight: '400 600' }] },
+    { id: 'comfortaa',    name: 'Comfortaa',    genre: 'soft', vibe: 'Bubble Light',  files: [{ url: './assets/fonts/comfortaa.woff2', weight: '400 600' }] },
+    { id: 'nunito',       name: 'Nunito',       genre: 'soft', vibe: 'Gentle Pastel', files: [{ url: './assets/fonts/nunito.woff2', weight: '400 600' }] },
+    { id: 'fredoka',      name: 'Fredoka',      genre: 'soft', vibe: 'Playful Anime', files: [{ url: './assets/fonts/fredoka.woff2', weight: '400 600' }] },
+    { id: 'caveat',       name: 'Caveat',       genre: 'soft', vibe: 'Study Notes',   files: [{ url: './assets/fonts/caveat.woff2', weight: '400 600' }] },
+    { id: 'patrick-hand', name: 'Patrick Hand', genre: 'soft', vibe: 'Clean Journal', files: [{ url: './assets/fonts/patrick-hand.woff2', weight: '400' }] },
+
+    // 8) Gothic & Dark Fantasy (6)
+    { id: 'cinzel',          name: 'Cinzel',          genre: 'gothic', vibe: 'Chiseled Dark',   files: [{ url: './assets/fonts/cinzel.woff2', weight: '400 600' }] },
+    { id: 'grenze-gotisch',  name: 'Grenze Gotisch',  genre: 'gothic', vibe: 'Modern Gothic',   files: [{ url: './assets/fonts/grenze-gotisch.woff2', weight: '400 600' }] },
+    { id: 'almendra',        name: 'Almendra',        genre: 'gothic', vibe: 'Dark Fantasy',    files: [{ url: './assets/fonts/almendra.woff2', weight: '400' }] },
+    { id: 'im-fell-english', name: 'IM Fell English', genre: 'gothic', vibe: 'Haunted Print',   files: [{ url: './assets/fonts/im-fell-english.woff2', weight: '400' }] },
+    { id: 'pirata-one',      name: 'Pirata One',      genre: 'gothic', vibe: 'Neo Blackletter', files: [{ url: './assets/fonts/pirata-one.woff2', weight: '400' }] },
+    { id: 'special-elite',   name: 'Special Elite',   genre: 'gothic', vibe: 'Thriller Type',   files: [{ url: './assets/fonts/special-elite.woff2', weight: '400' }] }
+  ];
+
+  // In-memory caches for zero-lag switching and lazy preview loading
+  const rawLoadedMap = new Map();     // fontId -> { id, family, loaded, ok, sources, promise? }
   const customBlobUrls = new Map();   // fontId -> objectURL
   const metricsCache = new Map();     // fontId -> { sizeAdjustPct, ascentOverridePct, descentOverridePct }
-  const digitCache = new Map();       // cacheKey -> { nonTabular, widthEm, diff }
+  const digitCache = new Map();       // cacheKey -> { nonTabular, widthEm, diff, minW, maxW }
   let customMetaList = [];            // [{ id, name, fileName, ext, sizeBytes, createdAt }]
-  let previewInjected = false;
   let lastDynamicCss = '';
   let lastAppliedUiId = 'roboto';
   let lastAppliedTimerId = 'roboto';
   let lastTimerNonTabular = false;
   let lastTimerDiff = 0;
-
+  let previewObserver = null;
   let measureCanvas = null;
+  let measureSpan = null;
+
   function getCtx() {
     if (!measureCanvas) {
       measureCanvas = document.createElement('canvas');
@@ -44,6 +146,34 @@ window.FocusFonts = (() => {
       measureCanvas.height = 240;
     }
     return measureCanvas.getContext('2d');
+  }
+
+  function getMeasureSpan() {
+    if (!measureSpan || !document.body.contains(measureSpan)) {
+      measureSpan = document.createElement('span');
+      measureSpan.setAttribute('aria-hidden', 'true');
+      measureSpan.style.cssText = [
+        'position:fixed',
+        'top:-9999px',
+        'left:-9999px',
+        'visibility:hidden',
+        'pointer-events:none',
+        'font-size:100px',
+        'line-height:1',
+        'font-weight:400',
+        'font-style:normal',
+        'letter-spacing:0',
+        'font-variant-numeric:tabular-nums',
+        'font-feature-settings:"tnum" 1',
+        'white-space:nowrap',
+        'display:inline-block',
+        'padding:0',
+        'margin:0',
+        'border:0'
+      ].join(';');
+      document.body.appendChild(measureSpan);
+    }
+    return measureSpan;
   }
 
   function clamp(n, min, max) {
@@ -59,14 +189,31 @@ window.FocusFonts = (() => {
       -0.02,
       0.04
     );
+
+    let uiFontId = typeof src.uiFontId === 'string' && src.uiFontId ? src.uiFontId : 'roboto';
+    if (REMOVED_FONT_IDS.has(uiFontId)) uiFontId = 'roboto';
+
+    let timerFontId = typeof src.timerFontId === 'string' && src.timerFontId ? src.timerFontId : 'roboto';
+    if (REMOVED_FONT_IDS.has(timerFontId)) timerFontId = 'barlow';
+
+    const favRaw = Array.isArray(src.favorites) ? src.favorites : [];
+    const seenFav = new Set();
+    const favorites = [];
+    for (const id of favRaw) {
+      if (typeof id !== 'string' || !id || REMOVED_FONT_IDS.has(id) || seenFav.has(id)) continue;
+      seenFav.add(id);
+      favorites.push(id);
+    }
+
     return {
-      uiFontId: typeof src.uiFontId === 'string' && src.uiFontId ? src.uiFontId : 'roboto',
-      timerFontId: typeof src.timerFontId === 'string' && src.timerFontId ? src.timerFontId : 'roboto',
+      uiFontId,
+      timerFontId,
       matchUiForTimer: src.matchUiForTimer !== false,
       autoCalibrate: src.autoCalibrate !== false,
       uiScale: Math.round(uiScale * 100) / 100,
       timerScale: Math.round(timerScale * 100) / 100,
-      letterSpacing: Math.round(letterSpacing * 1000) / 1000
+      letterSpacing: Math.round(letterSpacing * 1000) / 1000,
+      favorites
     };
   }
 
@@ -103,6 +250,12 @@ window.FocusFonts = (() => {
     return PRESETS.find((p) => p.id === fontId) || null;
   }
 
+  function getGenreLabel(genreId) {
+    if (genreId === 'custom') return 'Custom';
+    const g = GENRES.find((x) => x.id === genreId);
+    return g ? g.label : 'Custom';
+  }
+
   function getFontMetaById(fontId) {
     const p = getPreset(fontId);
     if (p) return { ...p, isCustom: false };
@@ -111,7 +264,8 @@ window.FocusFonts = (() => {
       return {
         id: c.id,
         name: c.name,
-        category: 'Custom',
+        genre: 'custom',
+        vibe: `${(c.ext || 'font').toUpperCase()} Custom`,
         ext: c.ext,
         fileName: c.fileName,
         sizeBytes: c.sizeBytes,
@@ -119,6 +273,22 @@ window.FocusFonts = (() => {
       };
     }
     return null;
+  }
+
+  function getAllFonts() {
+    return [
+      ...PRESETS.map((p) => ({ ...p, isCustom: false })),
+      ...customMetaList.map((c) => ({
+        id: c.id,
+        name: c.name,
+        genre: 'custom',
+        vibe: `${(c.ext || 'font').toUpperCase()} Custom`,
+        ext: c.ext,
+        fileName: c.fileName,
+        sizeBytes: c.sizeBytes,
+        isCustom: true
+      }))
+    ];
   }
 
   function getDynamicStyleEl() {
@@ -131,28 +301,18 @@ window.FocusFonts = (() => {
     return el;
   }
 
-  function getPreviewStyleEl() {
-    let el = document.getElementById('focus-preview-fonts');
-    if (!el) {
-      el = document.createElement('style');
-      el.id = 'focus-preview-fonts';
-      document.head.appendChild(el);
-    }
-    return el;
-  }
-
   function rawFamilyName(fontId) {
     return `FocusRaw_${fontId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
   }
 
   function previewFamilyName(fontId) {
-    if (fontId === 'roboto') return `'Roboto', -apple-system, sans-serif`;
+    if (!fontId || fontId === 'roboto') return `'Roboto', -apple-system, sans-serif`;
     return `'${rawFamilyName(fontId)}', 'Roboto', -apple-system, sans-serif`;
   }
 
   async function ensureFontLoaded(fontId) {
     if (!fontId || fontId === 'roboto') {
-      return { id: 'roboto', family: 'Roboto', sources: [], ok: true };
+      return { id: 'roboto', family: 'Roboto', sources: [], loaded: true, ok: true };
     }
     if (rawLoadedMap.has(fontId)) {
       const cached = rawLoadedMap.get(fontId);
@@ -192,7 +352,7 @@ window.FocusFonts = (() => {
 
       // Custom font stored in IndexedDB
       if (!window.FocusDB || !FocusDB.getCustomFont) {
-        return { id: 'roboto', family: 'Roboto', sources: [], ok: false };
+        return { id: 'roboto', family: 'Roboto', sources: [], loaded: true, ok: false };
       }
       const row = await FocusDB.getCustomFont(fontId);
       if (!row || !row.buffer) {
@@ -234,33 +394,49 @@ window.FocusFonts = (() => {
     return loadPromise;
   }
 
-  // Register lightweight @font-face rules for preview tiles inside Typography sub-page
-  async function registerPreviewFaces() {
-    if (!previewInjected) {
-      previewInjected = true;
-      const rules = [];
-      for (const p of PRESETS) {
-        if (!p.files.length) continue;
-        const fam = rawFamilyName(p.id);
-        for (const f of p.files) {
-          rules.push(
-            `@font-face { font-family: '${fam}'; src: url('${f.url}') format('woff2'); font-weight: ${f.weight}; font-style: normal; font-display: swap; }`
-          );
+  function observePreviews(rootEl) {
+    if (!rootEl) return;
+    const targets = rootEl.querySelectorAll('[data-lazy-fonts]');
+    if (!targets.length) return;
+
+    const loadEl = (el) => {
+      const raw = el.dataset.lazyFonts || '';
+      if (!raw) return;
+      const ids = raw.split(',');
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i].trim();
+        if (id && id !== 'roboto' && !rawLoadedMap.has(id)) {
+          ensureFontLoaded(id).catch(() => {});
         }
       }
-      getPreviewStyleEl().textContent = rules.join('\n');
+    };
+
+    if (typeof IntersectionObserver === 'undefined') {
+      targets.forEach(loadEl);
+      return;
     }
-    // Warm custom font object URLs so custom preview tiles render immediately
-    for (const c of customMetaList) {
-      if (!rawLoadedMap.has(c.id)) {
-        ensureFontLoaded(c.id).catch(() => {});
-      }
+
+    if (!previewObserver) {
+      previewObserver = new IntersectionObserver((entries, obs) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          loadEl(entry.target);
+          obs.unobserve(entry.target);
+        }
+      }, { root: null, rootMargin: '120px' });
     }
-    // Trigger background load for presets (no blocking)
-    for (const p of PRESETS) {
-      if (p.id !== 'roboto' && !rawLoadedMap.has(p.id)) {
-        ensureFontLoaded(p.id).catch(() => {});
-      }
+
+    targets.forEach((el) => {
+      if (el.dataset.lazyObserved === '1') return;
+      el.dataset.lazyObserved = '1';
+      previewObserver.observe(el);
+    });
+  }
+
+  function disconnectPreviewObserver() {
+    if (previewObserver) {
+      previewObserver.disconnect();
+      previewObserver = null;
     }
   }
 
@@ -295,25 +471,55 @@ window.FocusFonts = (() => {
     return res;
   }
 
-  function measureTimerDigits(fontId, family, autoCalibrate, sizeAdjustPct) {
-    const cacheKey = `${fontId}:${autoCalibrate ? sizeAdjustPct : 100}`;
+  // Real DOM OpenType `tnum` measurement across digits 0–9 at 100px.
+  async function detectTimerTabular(aliasFamily, rawFamily, cacheKey) {
     if (digitCache.has(cacheKey)) return digitCache.get(cacheKey);
 
-    const ctx = getCtx();
-    // Measure at 100px with the actual loaded raw family (then adjust proportionally if calibrated)
-    const scale = autoCalibrate ? sizeAdjustPct / 100 : 1;
-    ctx.font = `400 100px "${family}", "Roboto", sans-serif`;
+    const fontStack = aliasFamily && aliasFamily !== 'Roboto'
+      ? `'${aliasFamily}', '${rawFamily}', 'Roboto', sans-serif`
+      : `'Roboto', -apple-system, sans-serif`;
+
+    const span = getMeasureSpan();
+    span.style.fontFamily = fontStack;
+    span.textContent = '0';
+    // Force browser to fetch & activate the alias @font-face (with size-adjust & tnum)
+    if (document.fonts && document.fonts.load) {
+      try {
+        await document.fonts.load(`400 100px "${aliasFamily || 'Roboto'}"`, '0123456789');
+      } catch (_) {}
+    }
+    try {
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
+    } catch (_) {}
+
     let minW = Infinity;
     let maxW = 0;
     for (let d = 0; d <= 9; d++) {
-      const w = ctx.measureText(String(d)).width * scale;
-      if (w < minW) minW = w;
-      if (w > maxW) maxW = w;
+      span.textContent = String(d);
+      const w = span.getBoundingClientRect().width;
+      if (w > 0) {
+        if (w < minW) minW = w;
+        if (w > maxW) maxW = w;
+      }
     }
+    span.textContent = '';
+
+    if (!Number.isFinite(minW) || maxW <= 0) {
+      return { nonTabular: false, widthEm: 0.6, diff: 0, minW: 0, maxW: 0 };
+    }
+
     const diff = maxW - minW;
-    const nonTabular = diff > 1.5;
-    const widthEm = Number((maxW / 100 + 0.02).toFixed(3));
-    const res = { nonTabular, widthEm, diff: Number(diff.toFixed(2)), minW, maxW };
+    const nonTabular = diff > 1.2;
+    const widthEm = Number((maxW / 100).toFixed(3));
+    const res = {
+      nonTabular,
+      widthEm,
+      diff: Number(diff.toFixed(2)),
+      minW: Number(minW.toFixed(2)),
+      maxW: Number(maxW.toFixed(2))
+    };
     digitCache.set(cacheKey, res);
     return res;
   }
@@ -342,6 +548,7 @@ window.FocusFonts = (() => {
     const uiTargetId = typo.uiFontId || 'roboto';
     const timerTargetId = typo.matchUiForTimer ? uiTargetId : (typo.timerFontId || 'roboto');
 
+    // Startup/switch invariant: load ONLY the 1–2 currently active fonts
     const [uiRec, timerRec] = await Promise.all([
       ensureFontLoaded(uiTargetId),
       timerTargetId === uiTargetId ? null : ensureFontLoaded(timerTargetId)
@@ -377,14 +584,19 @@ window.FocusFonts = (() => {
       ? uiStack
       : (resolvedTimer.id === 'roboto'
         ? `'Roboto', 'sans-serif-light', -apple-system, sans-serif`
-        : `'FocusTimer', 'Roboto', monospace`);
+        : `'FocusTimer', 'Roboto', sans-serif`);
 
     root.style.setProperty('--font-ui', uiStack);
     root.style.setProperty('--font', uiStack);
     root.style.setProperty('--font-timer', timerStack);
 
-    // Measure digits on the resolved active Timer font for anti-jitter guard
-    const dInfo = measureTimerDigits(resolvedTimer.id, resolvedTimer.family, typo.autoCalibrate, timerMetrics.sizeAdjustPct);
+    // Measure digits on the resolved active Timer font via real DOM tnum span
+    const activeTimerAlias = typo.matchUiForTimer
+      ? (resolvedUi.id === 'roboto' ? 'Roboto' : 'FocusUI')
+      : (resolvedTimer.id === 'roboto' ? 'Roboto' : 'FocusTimer');
+    const cacheKey = `${resolvedTimer.id}:${activeTimerAlias}:${typo.autoCalibrate ? timerMetrics.sizeAdjustPct : 100}`;
+    const dInfo = await detectTimerTabular(activeTimerAlias, resolvedTimer.family, cacheKey);
+
     lastAppliedUiId = resolvedUi.id;
     lastAppliedTimerId = resolvedTimer.id;
     lastTimerNonTabular = dInfo.nonTabular;
@@ -394,7 +606,7 @@ window.FocusFonts = (() => {
     if (dInfo.nonTabular) {
       root.style.setProperty('--timer-digit-width', `${dInfo.widthEm.toFixed(3)}em`);
     } else {
-      root.style.setProperty('--timer-digit-width', '0.62em');
+      root.style.setProperty('--timer-digit-width', '0.6em');
     }
 
     if (opts.onAfterApply && typeof opts.onAfterApply === 'function') {
@@ -413,8 +625,8 @@ window.FocusFonts = (() => {
     };
   }
 
-  // Zero-jitter timer text renderer: plain textContent for tabular fonts,
-  // fixed-width per-digit spans updated in-place for non-tabular fonts.
+  // Unified zero-jitter timer renderer used by ALL countdowns, clocks & previews.
+  // Plain textContent for native tabular-nums fonts; exact-width .t-digit spans for proportional fonts.
   function renderTimerText(el, str) {
     if (!el) return;
     const text = String(str == null ? '' : str);
@@ -467,7 +679,6 @@ window.FocusFonts = (() => {
       throw new Error('Font file is empty or corrupted.');
     }
 
-    // Validate by loading into a temporary FontFace before saving
     let testFace = null;
     try {
       testFace = new FontFace('TestFont', buffer.slice(0));
@@ -539,7 +750,7 @@ window.FocusFonts = (() => {
     return {
       nonTabular: lastTimerNonTabular,
       diff: lastTimerDiff,
-      label: lastTimerNonTabular ? 'Anti-Jitter Active' : 'Tabular',
+      label: lastTimerNonTabular ? 'Anti-Jitter Active' : 'Native Tabular',
       uiId: lastAppliedUiId,
       timerId: lastAppliedTimerId
     };
@@ -554,13 +765,20 @@ window.FocusFonts = (() => {
 
   return {
     DEFAULT_TYPOGRAPHY,
+    REMOVED_FONT_IDS,
+    GENRES,
+    PAIRINGS,
     PRESETS,
     normalizeTypography,
     refreshCustomFontsMeta,
     getCustomFontsMeta,
     getFontMetaById,
+    getGenreLabel,
+    getAllFonts,
     previewFamilyName,
-    registerPreviewFaces,
+    ensureFontLoaded,
+    observePreviews,
+    disconnectPreviewObserver,
     applyTypography,
     renderTimerText,
     importFontFile,

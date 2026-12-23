@@ -18,6 +18,35 @@
   --timer-font-scale: 1;
   --timer-digit-width: 0.62em;
   --fs-timer-fit-scale: 1;
+
+  /* Semantic Obsidian Surface & Control Tokens (theme-ready) */
+  --surface-card: #09090B;
+  --surface-card-elevated: #0C0C0E;
+  --surface-control: #070709;
+  --surface-hover: #121216;
+  --surface-active: #111115;
+  --surface-subtle: #0F0F13;
+  --border-card: #1C1C21;
+  --border-control: #1E1E23;
+  --border-divider: #141418;
+  --border-hover: #2E2E36;
+  --border-active: #FFFFFF;
+  --border-subtle: #222228;
+  --border-strong-muted: #3F3F46;
+  --text-primary: #FFFFFF;
+  --text-secondary: #E4E4E7;
+  --text-muted: #8A8A93;
+  --text-dim: #71717A;
+  --text-tag: #A1A1AA;
+  --accent-bg: #FFFFFF;
+  --accent-fg: #000000;
+  --danger-bg: #1A0C0E;
+  --danger-border: #4A1C22;
+  --danger-fg: #F87171;
+  --radius-card: 12px;
+  --radius-tile: 10px;
+  --radius-control: 8px;
+  --radius-pill: 999px;
 }
 
 * {
@@ -58,6 +87,7 @@ button {
 .tabular {
   font-family: var(--font-timer);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
 }
 
 .t-digit {
@@ -70,6 +100,7 @@ button {
   display: inline-block;
   text-align: center;
   white-space: pre;
+  padding: 0;
 }
 
 .hidden {
@@ -290,6 +321,7 @@ body.monochrome .danger {
   text-align: center;
   font-family: var(--font-timer);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
   font-size: calc(clamp(22px, 5vw, 28px) * var(--timer-font-scale));
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -716,6 +748,7 @@ body.monochrome .danger {
   font-size: calc(clamp(1.75rem, 6.2vw, 4.75rem) * var(--timer-font-scale) * var(--fs-timer-fit-scale));
   font-weight: 300;
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
   letter-spacing: -0.02em;
   line-height: 1.08;
   color: var(--fg);
@@ -772,6 +805,7 @@ body.monochrome .danger {
   line-height: 1.08;
   font-weight: 300;
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
@@ -6642,12 +6676,15 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
   background: #FFFFFF;
 }
 
-/* Typography Live Preview Card */
+/* Typography Live Preview Card (semantic tokens for future theming) */
 .typo-preview-card {
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
+  background: var(--surface-card);
+  border-color: var(--border-card);
+  border-radius: var(--radius-card);
 }
 
 .typo-preview-tabs {
@@ -6655,17 +6692,17 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
   align-items: center;
   justify-content: center;
   gap: clamp(10px, 3vw, 20px);
-  padding-bottom: 10px;
-  border-bottom: 1px solid #141418;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--border-divider);
   font-family: var(--font-ui);
   font-size: calc(11.8px * var(--ui-font-scale));
-  color: #71717A;
+  color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
 }
 
 .typo-preview-tabs span.active {
-  color: #FFFFFF;
+  color: var(--text-primary);
   font-weight: 500;
   position: relative;
 }
@@ -6676,8 +6713,8 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 10px;
-  background: #111115;
-  border-radius: 8px;
+  background: var(--surface-active);
+  border-radius: var(--radius-control);
 }
 
 .typo-preview-track {
@@ -6690,8 +6727,8 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
 .typo-preview-dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
-  background: #FFFFFF;
+  border-radius: var(--radius-pill);
+  background: var(--text-primary);
   flex-shrink: 0;
 }
 
@@ -6705,7 +6742,7 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
   font-family: var(--font-ui);
   font-size: calc(12.5px * var(--ui-font-scale));
   font-weight: 500;
-  color: #FFFFFF;
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6714,29 +6751,30 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
 .typo-preview-track-sub {
   font-family: var(--font-ui);
   font-size: calc(10.8px * var(--ui-font-scale));
-  color: #8A8A93;
+  color: var(--text-muted);
 }
 
 .typo-preview-pill {
   font-family: var(--font-ui);
   font-size: calc(11px * var(--ui-font-scale));
   font-weight: 500;
-  color: #E4E4E7;
-  background: #070709;
-  border: 1px solid #1E1E23;
-  border-radius: 999px;
+  color: var(--text-secondary);
+  background: var(--surface-control);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-pill);
   padding: 4px 10px;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .typo-preview-timers {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 12px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
   padding-top: 8px;
-  border-top: 1px solid #141418;
-  align-items: end;
+  border-top: 1px solid var(--border-divider);
 }
 
 .typo-preview-timer-box {
@@ -6750,15 +6788,16 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
   font-family: var(--font-ui);
   font-size: 9.5px;
   letter-spacing: 0.1em;
-  color: #71717A;
+  color: var(--text-dim);
 }
 
 .typo-preview-timer-big {
   font-family: var(--font-timer);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
   font-size: calc(22px * var(--timer-font-scale));
   font-weight: 500;
-  color: #FFFFFF;
+  color: var(--text-primary);
   line-height: 1.1;
   white-space: nowrap;
 }
@@ -6766,25 +6805,278 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
 .typo-preview-timer-cd {
   font-family: var(--font-timer);
   font-variant-numeric: tabular-nums;
-  font-size: calc(15px * var(--timer-font-scale));
+  font-feature-settings: "tnum" 1;
+  font-size: calc(14.5px * var(--timer-font-scale));
   font-weight: 400;
-  color: #E4E4E7;
+  color: var(--text-secondary);
   line-height: 1.25;
+  white-space: nowrap;
+}
+
+/* Curated Pairings Horizontal Strip */
+.typo-pairings-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 1px 6px;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.typo-pairings-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.typo-pairing-card {
+  flex: 0 0 158px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 11px 12px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-tile);
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.typo-pairing-card:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-hover);
+}
+
+.typo-pairing-card.active {
+  background: var(--surface-active);
+  border-color: var(--border-active);
+}
+
+.typo-pairing-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.typo-pairing-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.typo-pairing-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--text-primary);
+  flex-shrink: 0;
+  opacity: 0;
+}
+
+.typo-pairing-card.active .typo-pairing-dot {
+  opacity: 1;
+}
+
+.typo-pairing-clock {
+  font-size: 20px;
+  line-height: 1.1;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+}
+
+.typo-pairing-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+}
+
+/* Unified Font Browser Card */
+.typo-browser-card {
+  background: var(--surface-card);
+  border-color: var(--border-card);
+  border-radius: var(--radius-card);
+}
+
+.typo-target-wrap {
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.typo-segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  background: var(--surface-control);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-tile);
+}
+
+.typo-seg-btn {
+  padding: 8px 10px;
+  border-radius: calc(var(--radius-tile) - 3px);
+  font-family: var(--font-ui);
+  font-size: calc(12.2px * var(--ui-font-scale));
+  font-weight: 500;
+  color: var(--text-muted);
+  background: transparent;
+  transition: background 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+}
+
+.typo-seg-btn:hover {
+  color: var(--text-primary);
+}
+
+.typo-seg-btn.active {
+  background: var(--accent-bg);
+  color: var(--accent-fg);
+}
+
+.typo-match-row {
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.typo-browser-controls {
+  padding: 12px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.typo-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.typo-search-input {
+  width: 100%;
+  padding: 8px 34px 8px 12px;
+  background: var(--surface-control);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  font-family: var(--font-ui);
+  font-size: calc(12.5px * var(--ui-font-scale));
+  color: var(--text-primary);
+  transition: border-color 0.14s ease;
+}
+
+.typo-search-input::placeholder {
+  color: var(--text-dim);
+}
+
+.typo-search-input:focus {
+  border-color: var(--border-hover);
+}
+
+.typo-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.typo-search-clear {
+  position: absolute;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.typo-search-clear:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.typo-genre-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.typo-genre-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.typo-genre-pill {
+  flex: 0 0 auto;
+  padding: 6px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-control);
+  border: 1px solid var(--border-control);
+  font-family: var(--font-ui);
+  font-size: calc(11.5px * var(--ui-font-scale));
+  font-weight: 500;
+  color: var(--text-tag);
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.typo-genre-pill:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+}
+
+.typo-genre-pill.active {
+  background: var(--accent-bg);
+  border-color: var(--accent-bg);
+  color: var(--accent-fg);
+}
+
+.typo-grid-shell {
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.typo-mirror-banner {
+  padding: 8px 11px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  font-size: calc(11.3px * var(--ui-font-scale));
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.typo-grid-shell.is-mirrored .typo-font-grid {
+  opacity: 0.52;
+  transition: opacity 0.16s ease;
+}
+
+.typo-grid-shell.is-mirrored .typo-font-grid:hover {
+  opacity: 0.85;
 }
 
 /* Font Picker 2-Column Grid */
-.typo-picker-card {
-  padding: 12px;
-}
-
-.typo-timer-grid-wrap {
-  padding: 12px 16px 14px;
-  border-top: 1px solid #141418;
-}
-
 .typo-font-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6797,92 +7089,135 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
   }
 }
 
+.typo-grid-empty {
+  grid-column: 1 / -1;
+  padding: 20px 12px;
+  text-align: center;
+  font-size: calc(12px * var(--ui-font-scale));
+  color: var(--text-dim);
+  background: var(--surface-control);
+  border: 1px dashed var(--border-control);
+  border-radius: var(--radius-tile);
+}
+
 .typo-font-tile {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  background: var(--surface-control);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-tile);
+  transition: background 0.14s ease, border-color 0.14s ease;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.typo-font-tile:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-hover);
+}
+
+.typo-font-tile.active {
+  background: var(--surface-active);
+  border-color: var(--border-active);
+}
+
+.typo-font-tile-select {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
   gap: 5px;
-  padding: 11px 12px;
-  background: #070709;
-  border: 1px solid #1E1E23;
-  border-radius: 10px;
+  padding: 11px 32px 10px 12px;
   text-align: left;
-  transition: background 0.14s ease, border-color 0.14s ease;
-  min-width: 0;
-}
-
-.typo-font-tile:hover {
-  background: #111115;
-  border-color: #2E2E36;
-}
-
-.typo-font-tile.active {
-  background: #111115;
-  border-color: #FFFFFF;
 }
 
 .typo-font-tile-top {
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
-}
-
-.typo-font-tile-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: #FFFFFF;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   min-width: 0;
 }
 
 .typo-font-tile-dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
-  background: #FFFFFF;
+  border-radius: var(--radius-pill);
+  background: var(--text-primary);
   flex-shrink: 0;
-  opacity: 0;
+  display: none;
 }
 
 .typo-font-tile.active .typo-font-tile-dot {
-  opacity: 1;
+  display: inline-block;
 }
 
-.typo-font-tile-meta {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+.typo-font-tile-name {
+  font-size: 15.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .typo-font-tile-sample {
-  font-size: 11.5px;
-  color: #8A8A93;
+  width: 100%;
+  font-size: 12.2px;
+  line-height: 1.25;
+  color: var(--text-secondary);
+  opacity: 0.85;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
 }
 
-.typo-font-tile-tag {
-  font-size: 9.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #A1A1AA;
-  background: #0F0F13;
-  border: 1px solid #222228;
-  border-radius: 4px;
-  padding: 1px 5px;
-  flex-shrink: 0;
+.typo-font-tile-vibe {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
 }
 
-.typo-font-tile.active .typo-font-tile-tag {
-  color: #000000;
-  background: #FFFFFF;
-  border-color: #FFFFFF;
+.typo-font-tile.active .typo-font-tile-vibe {
+  color: var(--text-muted);
+}
+
+.typo-fav-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--text-dim);
+  background: transparent;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.typo-fav-btn:hover {
+  color: var(--text-secondary);
+  background: var(--surface-hover);
+}
+
+.typo-fav-btn.is-fav {
+  color: var(--text-primary);
 }
 
 /* Stability Badge */
@@ -6893,17 +7228,17 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
   border-radius: 6px;
   font-size: 10.5px;
   font-weight: 500;
-  background: #070709;
-  border: 1px solid #222228;
-  color: #A1A1AA;
+  background: var(--surface-control);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-tag);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .typo-badge.is-guard {
-  color: #FFFFFF;
-  border-color: #3F3F46;
-  background: #141418;
+  color: var(--text-primary);
+  border-color: var(--border-strong-muted);
+  background: var(--border-divider);
 }
 
 /* Custom Fonts List */
@@ -6926,7 +7261,7 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
 
 .typo-custom-empty {
   font-size: 11.5px;
-  color: #71717A;
+  color: var(--text-dim);
   padding: 4px 0 0;
 }
 
@@ -6936,9 +7271,9 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
   justify-content: space-between;
   gap: 10px;
   padding: 9px 11px;
-  background: #070709;
-  border: 1px solid #1C1C21;
-  border-radius: 8px;
+  background: var(--surface-control);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-control);
 }
 
 .typo-custom-info {
@@ -6950,7 +7285,7 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
 
 .typo-custom-name {
   font-size: 13px;
-  color: #FFFFFF;
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6958,16 +7293,16 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
 
 .typo-custom-meta {
   font-size: 11px;
-  color: #71717A;
+  color: var(--text-dim);
 }
 
 .typo-custom-del {
   width: 26px;
   height: 26px;
   border-radius: 6px;
-  background: #1A0C0E;
-  border: 1px solid #4A1C22;
-  color: #F87171;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-fg);
   font-size: 15px;
   line-height: 1;
   display: inline-flex;

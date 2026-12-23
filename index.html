@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=24" />
+  <link rel="stylesheet" href="./styles.css?v=25" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -498,11 +498,11 @@
               <div class="typo-preview-track">
                 <span class="typo-preview-dot" aria-hidden="true"></span>
                 <div class="typo-preview-track-text">
-                  <span class="typo-preview-track-title">Rainy Rhodes Study Loop</span>
-                  <span class="typo-preview-track-sub">Deep Focus · 100% offline</span>
+                  <span class="typo-preview-track-title">NEET 2027</span>
+                  <span class="typo-preview-track-sub">Daily target · 100% offline</span>
                 </div>
               </div>
-              <span class="typo-preview-pill">Shuffle All</span>
+              <span class="typo-preview-pill">Active</span>
             </div>
             <div class="typo-preview-timers">
               <div class="typo-preview-timer-box">
@@ -511,36 +511,45 @@
               </div>
               <div class="typo-preview-timer-box">
                 <span class="typo-preview-timer-lbl">EVENT COUNTDOWN</span>
-                <span class="typo-preview-timer-cd tabular" id="typo-preview-cd">130 : 08 : 22 : 31</span>
+                <span class="typo-preview-timer-cd tabular" id="typo-preview-cd">128d 23h 56m 52s</span>
               </div>
+              <span class="typo-badge" id="typo-timer-badge" title="DOM tabular-nums check across digits 0–9">Native Tabular</span>
             </div>
           </div>
 
-          <div class="settings-card-label">UI FONT</div>
-          <div class="settings-card typo-picker-card">
-            <div class="typo-font-grid" id="typo-ui-grid"></div>
-          </div>
+          <div class="settings-card-label">CURATED PAIRINGS</div>
+          <div class="typo-pairings-strip" id="typo-pairings-strip" aria-label="Curated typography pairings"></div>
 
-          <div class="settings-card-label">TIMER &amp; NUMBERS FONT</div>
-          <div class="settings-card">
-            <div class="settings-row">
+          <div class="settings-card-label">FONT BROWSER</div>
+          <div class="settings-card typo-browser-card">
+            <div class="typo-target-wrap">
+              <div class="typo-segmented" id="typo-target-switch" role="tablist" aria-label="Typography target">
+                <button type="button" class="typo-seg-btn active" data-typo-target="ui" role="tab" aria-selected="true">UI Font</button>
+                <button type="button" class="typo-seg-btn" data-typo-target="timer" role="tab" aria-selected="false">Timer &amp; Numbers</button>
+              </div>
+            </div>
+
+            <div class="settings-row typo-match-row hidden" id="typo-match-row">
               <div class="settings-row-info">
                 <div class="settings-key">Match UI font</div>
-                <div class="settings-sub">Use the same typeface for clocks &amp; countdowns</div>
+                <div class="settings-sub" id="typo-match-sub">Use the same typeface for clocks &amp; countdowns</div>
               </div>
               <button type="button" class="set-toggle" id="typo-match-toggle" role="switch" aria-checked="true" aria-label="Match UI font for Timer">
                 <span class="set-toggle-thumb"></span>
               </button>
             </div>
-            <div class="settings-row typo-badge-row">
-              <div class="settings-row-info">
-                <div class="settings-key">Digit stability</div>
-                <div class="settings-sub" id="typo-timer-badge-sub">Canvas-checked across digits 0–9</div>
+
+            <div class="typo-browser-controls" id="typo-browser-controls">
+              <div class="typo-search-wrap">
+                <input type="search" class="typo-search-input" id="typo-search-input" placeholder="Search 66 fonts..." autocomplete="off" spellcheck="false" aria-label="Search fonts" />
+                <button type="button" class="typo-search-clear hidden" id="typo-search-clear" aria-label="Clear search">×</button>
               </div>
-              <span class="typo-badge" id="typo-timer-badge">Tabular</span>
+              <div class="typo-genre-pills" id="typo-genre-pills" role="tablist" aria-label="Font genres"></div>
             </div>
-            <div class="typo-timer-grid-wrap hidden" id="typo-timer-grid-wrap">
-              <div class="typo-font-grid" id="typo-timer-grid"></div>
+
+            <div class="typo-grid-shell" id="typo-grid-shell">
+              <div class="typo-mirror-banner hidden" id="typo-mirror-banner">Timer currently mirrors UI font — toggle off Match UI or tap any font below to override.</div>
+              <div class="typo-font-grid" id="typo-font-grid"></div>
             </div>
           </div>
 
@@ -554,6 +563,14 @@
               <button type="button" class="set-toggle" id="typo-autocal-toggle" role="switch" aria-checked="true" aria-label="Auto-calibrate proportions">
                 <span class="set-toggle-thumb"></span>
               </button>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Digit stability</div>
+                <div class="settings-sub" id="typo-timer-badge-sub">DOM OpenType tnum check across digits 0–9</div>
+              </div>
+              <span class="typo-badge" id="typo-timer-badge-detail">Native Tabular</span>
             </div>
 
             <div class="settings-row settings-row-col">
@@ -1088,14 +1105,14 @@
     </div>
   </div>
 
-  <script src="./icons.js?v=24"></script>
-  <script src="./db.js?v=24"></script>
-  <script src="./fonts.js?v=24"></script>
-  <script src="./queue.js?v=24"></script>
-  <script src="./audio.js?v=24"></script>
-  <script src="./stats-day.js?v=24"></script>
-  <script src="./stats-macro.js?v=24"></script>
-  <script src="./stats-extra.js?v=24"></script>
-  <script src="./app.js?v=24"></script>
+  <script src="./icons.js?v=25"></script>
+  <script src="./db.js?v=25"></script>
+  <script src="./fonts.js?v=25"></script>
+  <script src="./queue.js?v=25"></script>
+  <script src="./audio.js?v=25"></script>
+  <script src="./stats-day.js?v=25"></script>
+  <script src="./stats-macro.js?v=25"></script>
+  <script src="./stats-extra.js?v=25"></script>
+  <script src="./app.js?v=25"></script>
 </body>
 </html>

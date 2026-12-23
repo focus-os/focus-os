@@ -23,6 +23,10 @@
     view: 'events',
     prevView: 'events',
     activeSettingsPage: null, // null | 'appearance' | 'typography' | 'timer' | 'data' | 'about'
+    typoTarget: 'ui',         // 'ui' | 'timer'
+    typoGenre: 'obsidian',    // genre id | 'favorites' | 'custom'
+    typoSearch: '',
+    typoPreviewSec: 128 * 86400 + 23 * 3600 + 56 * 60 + 52,
     eventTab: 'active',
     statsTab: 'day',
     settings: null,
@@ -691,7 +695,7 @@
       if (!el || typeof el.closest !== 'function') return false;
       if (state.isDraggingReorder || state.isScrubbingMusic || state.isScrubbingStream) return true;
       if (el.closest('input, select, textarea, option, label')) return true;
-      if (el.closest('.obs-slider, .set-slider, .music-scrubber, .music-progress-track, .reorder-handle, [data-drag-handle], .reorder-step-btn, .audio-genres, .music-genres, .music-pill-bar, .playlist-tabs-bar, .stats-subtabs, .local-batch-bar, .obs-row-menu')) return true;
+      if (el.closest('.obs-slider, .set-slider, .music-scrubber, .music-progress-track, .reorder-handle, [data-drag-handle], .reorder-step-btn, .audio-genres, .music-genres, .music-pill-bar, .playlist-tabs-bar, .stats-subtabs, .local-batch-bar, .obs-row-menu, .typo-pairings-strip, .typo-genre-pills, .typo-segmented')) return true;
       let node = el;
       while (node && node !== document.body) {
         if (node.scrollWidth > node.clientWidth + 4) {
@@ -918,6 +922,35 @@
     };
   }
 
+  function formatAndRenderEventCountdown(cdEl, remMs) {
+    if (!cdEl) return;
+    const rem = Math.max(0, remMs);
+    const d = Math.floor(rem / 86400000);
+    const h = Math.floor((rem % 86400000) / 3600000);
+    const m = Math.floor((rem % 3600000) / 60000);
+    const s = Math.floor((rem % 60000) / 1000);
+    const dd = String(d).padStart(2, '0');
+    const hh = String(h).padStart(2, '0');
+    const mm = String(m).padStart(2, '0');
+    const ss = String(s).padStart(2, '0');
+
+    if (!cdEl.querySelector('.ev-cd-num')) {
+      cdEl.innerHTML =
+        `<span class="ev-cd-num" data-u="d"></span><span class="unit">d</span>` +
+        `<span class="ev-cd-num" data-u="h"></span><span class="unit">h</span>` +
+        `<span class="ev-cd-num" data-u="m"></span><span class="unit">m</span>` +
+        `<span class="ev-cd-num" data-u="s"></span><span class="unit">s</span>`;
+    }
+    const renderNum = (el, val) => {
+      if (window.FocusFonts && FocusFonts.renderTimerText) FocusFonts.renderTimerText(el, val);
+      else if (el) el.textContent = val;
+    };
+    renderNum(cdEl.querySelector('[data-u="d"]'), dd);
+    renderNum(cdEl.querySelector('[data-u="h"]'), hh);
+    renderNum(cdEl.querySelector('[data-u="m"]'), mm);
+    renderNum(cdEl.querySelector('[data-u="s"]'), ss);
+  }
+
   function renderEvents() {
     const now = Date.now();
     const listEl = $('events-list');
@@ -939,15 +972,8 @@
       const elapsed = Math.min(totalSpan, Math.max(0, now - ev.startTime));
       const pct = (elapsed / totalSpan) * 100;
       const studiedMs = getStudiedMsInRange(ev.startTime, ev.endTime);
-      const rem = Math.max(0, ev.endTime - now);
-      const d = Math.floor(rem / 86400000);
-      const h = Math.floor((rem % 86400000) / 3600000);
-      const m = Math.floor((rem % 3600000) / 60000);
-      const s = Math.floor((rem % 60000) / 1000);
 
-      const cdHtml = state.eventTab === 'active'
-        ? `${String(d).padStart(2, '0')}<span class="unit">d</span>${String(h).padStart(2, '0')}<span class="unit">h</span>${String(m).padStart(2, '0')}<span class="unit">m</span>${String(s).padStart(2, '0')}<span class="unit">s</span>`
-        : `Completed`;
+      const cdPlaceholder = state.eventTab === 'active' ? '' : `Completed`;
 
       const pacing = getEventPacingInfo(ev, studiedMs, now);
       const pacingHtml = pacing ? `
@@ -992,7 +1018,7 @@
               <button class="tiny-icon-btn" data-action="edit" data-id="${ev.id}">Edit</button>
             </div>
           </div>
-          <div class="event-countdown tabular" data-cd-id="${ev.id}">${cdHtml}</div>
+          <div class="event-countdown tabular" data-cd-id="${ev.id}">${cdPlaceholder}</div>
           <div class="event-footer">
             <div class="hairline-track">
               <div class="hairline-fill" data-bar-id="${ev.id}" style="width:${pct.toFixed(2)}%"></div>
@@ -1008,6 +1034,13 @@
         </article>
       `;
     }).join('');
+
+    if (state.eventTab === 'active') {
+      for (const ev of filtered) {
+        const cdEl = document.querySelector(`[data-cd-id="${ev.id}"]`);
+        if (cdEl) formatAndRenderEventCountdown(cdEl, ev.endTime - now);
+      }
+    }
   }
 
   function updateEventTicks() {
@@ -1023,21 +1056,7 @@
         continue;
       }
       if (rem > 0) {
-        const d = Math.floor(rem / 86400000);
-        const h = Math.floor((rem % 86400000) / 3600000);
-        const m = Math.floor((rem % 3600000) / 60000);
-        const s = Math.floor((rem % 60000) / 1000);
-        const dd = String(d).padStart(2, '0');
-        const hh = String(h).padStart(2, '0');
-        const mm = String(m).padStart(2, '0');
-        const ss = String(s).padStart(2, '0');
-        const nonTab = document.documentElement.dataset.timerNonTabular === 'true';
-        if (nonTab) {
-          const wrapDigits = (str) => str.split('').map((ch) => `<span class="t-digit">${ch}</span>`).join('');
-          cdEl.innerHTML = `${wrapDigits(dd)}<span class="unit">d</span>${wrapDigits(hh)}<span class="unit">h</span>${wrapDigits(mm)}<span class="unit">m</span>${wrapDigits(ss)}<span class="unit">s</span>`;
-        } else {
-          cdEl.innerHTML = `${dd}<span class="unit">d</span>${hh}<span class="unit">h</span>${mm}<span class="unit">m</span>${ss}<span class="unit">s</span>`;
-        }
+        formatAndRenderEventCountdown(cdEl, rem);
 
         const barEl = document.querySelector(`[data-bar-id="${ev.id}"]`);
         if (barEl) {
@@ -4581,23 +4600,28 @@
 
     if (valid) {
       if (pageId === 'typography') {
-        if (window.FocusFonts && FocusFonts.registerPreviewFaces) {
-          FocusFonts.registerPreviewFaces();
-        }
         renderTypographySettings();
-      } else if (pageId === 'about') {
-        if (window.FocusDB && FocusDB.getStorageCounts) {
-          FocusDB.getStorageCounts().then((counts) => {
-            state.storageCounts = counts;
-            renderAboutCounts();
-            renderSettingsHubSummaries();
-          }).catch(() => {});
+      } else {
+        if (window.FocusFonts && FocusFonts.disconnectPreviewObserver) {
+          FocusFonts.disconnectPreviewObserver();
         }
-        renderAboutCounts();
-      } else if (pageId === 'timer') {
-        refreshDndStatusUi();
+        if (pageId === 'about') {
+          if (window.FocusDB && FocusDB.getStorageCounts) {
+            FocusDB.getStorageCounts().then((counts) => {
+              state.storageCounts = counts;
+              renderAboutCounts();
+              renderSettingsHubSummaries();
+            }).catch(() => {});
+          }
+          renderAboutCounts();
+        } else if (pageId === 'timer') {
+          refreshDndStatusUi();
+        }
       }
     } else {
+      if (window.FocusFonts && FocusFonts.disconnectPreviewObserver) {
+        FocusFonts.disconnectPreviewObserver();
+      }
       renderSettingsHubSummaries();
     }
     window.scrollTo(0, 0);
@@ -4667,30 +4691,141 @@
     `).join('');
   }
 
-  function renderFontTileGrid(containerEl, activeId, roleAttr) {
-    if (!containerEl || !window.FocusFonts) return;
-    const customList = FocusFonts.getCustomFontsMeta();
-    const allFonts = [
-      ...FocusFonts.PRESETS.map((p) => ({ ...p, isCustom: false })),
-      ...customList.map((c) => ({ id: c.id, name: c.name, category: 'Custom', isCustom: true }))
-    ];
-    containerEl.innerHTML = allFonts.map((f) => {
-      const fam = FocusFonts.previewFamilyName(f.id);
-      const isActive = f.id === activeId;
-      const sample = roleAttr === 'timer' ? '01:23:45' : 'Aa Bb 09';
+  function fmtPreviewCountdown(secTotal) {
+    const sTot = Math.max(0, Math.floor(secTotal));
+    const d = Math.floor(sTot / 86400);
+    const h = Math.floor((sTot % 86400) / 3600);
+    const m = Math.floor((sTot % 3600) / 60);
+    const s = sTot % 60;
+    return `${d}d ${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  }
+
+  function renderTypoPreviewTick() {
+    if (!window.FocusFonts) return;
+    FocusFonts.renderTimerText($('typo-preview-pomo'), '25:00');
+    FocusFonts.renderTimerText($('typo-preview-cd'), fmtPreviewCountdown(state.typoPreviewSec));
+  }
+
+  function renderTypoBadge(badgeEl, badgeDetailEl, badgeSubEl) {
+    const info = FocusFonts.getTimerBadgeInfo();
+    const updateOne = (el) => {
+      if (!el) return;
+      el.textContent = info.label;
+      el.classList.toggle('is-guard', info.nonTabular);
+    };
+    updateOne(badgeEl);
+    updateOne(badgeDetailEl);
+    if (badgeSubEl) {
+      badgeSubEl.textContent = info.nonTabular
+        ? `Non-tabular digits (Δ ${info.diff.toFixed(1)}px) · Fixed-width slots active`
+        : 'Native OpenType tabular-nums aligned (0.0px jitter)';
+    }
+  }
+
+  function renderPairingsStrip(typo) {
+    const strip = $('typo-pairings-strip');
+    if (!strip || !window.FocusFonts) return;
+    const pairings = FocusFonts.PAIRINGS || [];
+    strip.innerHTML = pairings.map((p) => {
+      const uiMeta = FocusFonts.getFontMetaById(p.uiFontId);
+      const tMeta = FocusFonts.getFontMetaById(p.timerFontId);
+      const uiFam = FocusFonts.previewFamilyName(p.uiFontId);
+      const tFam = FocusFonts.previewFamilyName(p.timerFontId);
+      const isActive = typo.uiFontId === p.uiFontId && !typo.matchUiForTimer && typo.timerFontId === p.timerFontId;
+      const caption = `${uiMeta ? uiMeta.name : p.uiFontId} + ${tMeta ? tMeta.name : p.timerFontId}`;
       return `
-        <button type="button" class="typo-font-tile ${isActive ? 'active' : ''}" data-font-role="${roleAttr}" data-font-id="${escapeHtml(f.id)}">
-          <span class="typo-font-tile-top">
-            <span class="typo-font-tile-name" style="font-family:${fam}">${escapeHtml(f.name)}</span>
-            <span class="typo-font-tile-dot" aria-hidden="true"></span>
+        <button type="button" class="typo-pairing-card ${isActive ? 'active' : ''}" data-pairing-id="${escapeHtml(p.id)}" data-lazy-fonts="${escapeHtml(p.uiFontId)},${escapeHtml(p.timerFontId)}">
+          <span class="typo-pairing-head">
+            <span class="typo-pairing-name" style="font-family:${uiFam}">${escapeHtml(p.name)}</span>
+            <span class="typo-pairing-dot" aria-hidden="true"></span>
           </span>
-          <span class="typo-font-tile-meta">
-            <span class="typo-font-tile-sample" style="font-family:${fam}">${sample}</span>
-            <span class="typo-font-tile-tag">${escapeHtml(f.category)}</span>
-          </span>
+          <span class="typo-pairing-clock" style="font-family:${tFam}">25:00</span>
+          <span class="typo-pairing-sub">${escapeHtml(caption)}</span>
         </button>
       `;
     }).join('');
+    if (FocusFonts.observePreviews) FocusFonts.observePreviews(strip);
+  }
+
+  function renderTypoGenrePills(typo) {
+    const pillsEl = $('typo-genre-pills');
+    if (!pillsEl || !window.FocusFonts) return;
+    const favCount = (typo.favorites || []).length;
+    const customCount = FocusFonts.getCustomFontsMeta().length;
+    const tabs = [
+      ...(FocusFonts.GENRES || []).map((g) => ({ id: g.id, label: g.label })),
+      { id: 'favorites', label: favCount > 0 ? `★ Favorites (${favCount})` : '★ Favorites' },
+      { id: 'custom', label: customCount > 0 ? `Custom (${customCount})` : 'Custom' }
+    ];
+    const queryActive = Boolean((state.typoSearch || '').trim());
+    pillsEl.innerHTML = tabs.map((t) => {
+      const isActive = !queryActive && state.typoGenre === t.id;
+      return `<button type="button" class="typo-genre-pill ${isActive ? 'active' : ''}" data-typo-genre="${escapeHtml(t.id)}" role="tab" aria-selected="${isActive ? 'true' : 'false'}">${escapeHtml(t.label)}</button>`;
+    }).join('');
+  }
+
+  function renderTypoFontGrid(typo) {
+    const gridEl = $('typo-font-grid');
+    if (!gridEl || !window.FocusFonts) return;
+    const target = state.typoTarget === 'timer' ? 'timer' : 'ui';
+    const activeId = target === 'timer'
+      ? (typo.matchUiForTimer ? typo.uiFontId : typo.timerFontId)
+      : typo.uiFontId;
+    const favSet = new Set(typo.favorites || []);
+    const allFonts = FocusFonts.getAllFonts();
+    const q = (state.typoSearch || '').trim().toLowerCase();
+
+    let filtered;
+    if (q) {
+      filtered = allFonts.filter((f) => {
+        const gLbl = FocusFonts.getGenreLabel(f.genre).toLowerCase();
+        return (
+          f.name.toLowerCase().includes(q) ||
+          (f.vibe || '').toLowerCase().includes(q) ||
+          gLbl.includes(q) ||
+          f.id.toLowerCase().includes(q)
+        );
+      });
+    } else if (state.typoGenre === 'favorites') {
+      filtered = allFonts.filter((f) => favSet.has(f.id));
+    } else if (state.typoGenre === 'custom') {
+      filtered = allFonts.filter((f) => f.isCustom);
+    } else {
+      filtered = allFonts.filter((f) => f.genre === state.typoGenre);
+    }
+
+    if (!filtered.length) {
+      const msg = q
+        ? `No fonts match "${escapeHtml(q)}".`
+        : state.typoGenre === 'favorites'
+          ? 'No favorite fonts yet. Tap ★ on any font tile to save it here.'
+          : state.typoGenre === 'custom'
+            ? 'No custom fonts imported yet. Import a .ttf, .otf, or .woff2 file below.'
+            : 'No fonts in this category.';
+      gridEl.innerHTML = `<div class="typo-grid-empty">${msg}</div>`;
+      return;
+    }
+
+    gridEl.innerHTML = filtered.map((f) => {
+      const fam = FocusFonts.previewFamilyName(f.id);
+      const isActive = f.id === activeId;
+      const isFav = favSet.has(f.id);
+      return `
+        <div class="typo-font-tile ${isActive ? 'active' : ''}" data-lazy-fonts="${escapeHtml(f.id)}">
+          <button type="button" class="typo-font-tile-select" data-font-id="${escapeHtml(f.id)}" aria-pressed="${isActive ? 'true' : 'false'}">
+            <span class="typo-font-tile-top">
+              <span class="typo-font-tile-dot" aria-hidden="true"></span>
+              <span class="typo-font-tile-name" style="font-family:${fam}">${escapeHtml(f.name)}</span>
+            </span>
+            <span class="typo-font-tile-sample" style="font-family:${fam}">25:00 · 128d 23h</span>
+            <span class="typo-font-tile-vibe">${escapeHtml(f.vibe || FocusFonts.getGenreLabel(f.genre))}</span>
+          </button>
+          <button type="button" class="typo-fav-btn ${isFav ? 'is-fav' : ''}" data-fav-font="${escapeHtml(f.id)}" aria-label="${isFav ? 'Remove from favorites' : 'Add to favorites'}" aria-pressed="${isFav ? 'true' : 'false'}">${isFav ? '★' : '☆'}</button>
+        </div>
+      `;
+    }).join('');
+
+    if (FocusFonts.observePreviews) FocusFonts.observePreviews(gridEl);
   }
 
   function renderTypographySettings() {
@@ -4698,29 +4833,53 @@
     const typo = FocusFonts.normalizeTypography(state.settings.typography);
     state.settings.typography = typo;
 
-    renderFontTileGrid($('typo-ui-grid'), typo.uiFontId, 'ui');
-    renderFontTileGrid($('typo-timer-grid'), typo.timerFontId, 'timer');
+    // 1. Live preview & stability badges
+    renderTypoBadge($('typo-timer-badge'), $('typo-timer-badge-detail'), $('typo-timer-badge-sub'));
+    renderTypoPreviewTick();
 
+    // 2. Curated pairings carousel
+    renderPairingsStrip(typo);
+
+    // 3. Unified target switcher (UI Font | Timer & Numbers)
+    const target = state.typoTarget === 'timer' ? 'timer' : 'ui';
+    document.querySelectorAll('#typo-target-switch .typo-seg-btn').forEach((btn) => {
+      const active = btn.dataset.typoTarget === target;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+
+    const matchRow = $('typo-match-row');
+    if (matchRow) matchRow.classList.toggle('hidden', target !== 'timer');
     const matchToggle = $('typo-match-toggle');
     if (matchToggle) matchToggle.setAttribute('aria-checked', typo.matchUiForTimer ? 'true' : 'false');
-    const timerGridWrap = $('typo-timer-grid-wrap');
-    if (timerGridWrap) timerGridWrap.classList.toggle('hidden', typo.matchUiForTimer);
+    const matchSub = $('typo-match-sub');
+    if (matchSub) {
+      const uiMeta = FocusFonts.getFontMetaById(typo.uiFontId);
+      matchSub.textContent = typo.matchUiForTimer
+        ? `Timer mirrors UI font (${uiMeta ? uiMeta.name : 'Roboto'})`
+        : 'Independent typeface for clocks & countdowns';
+    }
 
+    const mirrorBanner = $('typo-mirror-banner');
+    const gridShell = $('typo-grid-shell');
+    const isMirrored = target === 'timer' && typo.matchUiForTimer;
+    if (mirrorBanner) mirrorBanner.classList.toggle('hidden', !isMirrored);
+    if (gridShell) gridShell.classList.toggle('is-mirrored', isMirrored);
+
+    // 4. Search & genre pills + self-rendered 2-column grid
+    const searchInput = $('typo-search-input');
+    if (searchInput && searchInput.value !== (state.typoSearch || '')) {
+      searchInput.value = state.typoSearch || '';
+    }
+    const clearBtn = $('typo-search-clear');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !(state.typoSearch || '').length);
+
+    renderTypoGenrePills(typo);
+    renderTypoFontGrid(typo);
+
+    // 5. Proportions & sliders
     const autoCalToggle = $('typo-autocal-toggle');
     if (autoCalToggle) autoCalToggle.setAttribute('aria-checked', typo.autoCalibrate ? 'true' : 'false');
-
-    const badge = $('typo-timer-badge');
-    const badgeSub = $('typo-timer-badge-sub');
-    if (badge) {
-      const info = FocusFonts.getTimerBadgeInfo();
-      badge.textContent = info.label;
-      badge.classList.toggle('is-guard', info.nonTabular);
-      if (badgeSub) {
-        badgeSub.textContent = info.nonTabular
-          ? `Non-tabular digits (Δ ${info.diff.toFixed(1)}px) · Fixed-width slots active`
-          : 'Native tabular-nums aligned (0.0px jitter)';
-      }
-    }
 
     const uiScaleEl = $('typo-ui-scale');
     const uiScaleVal = $('typo-ui-scale-val');
@@ -4749,11 +4908,7 @@
       lsVal.textContent = `${sign}${typo.letterSpacing.toFixed(2)}em`;
     }
 
-    // Live preview numbers rendered via zero-jitter helper
-    FocusFonts.renderTimerText($('typo-preview-pomo'), '25:00');
-    FocusFonts.renderTimerText($('typo-preview-cd'), '130 : 08 : 22 : 31');
-
-    // Imported custom fonts list
+    // 6. Imported custom fonts list
     const listEl = $('typo-custom-list');
     if (listEl) {
       const customs = FocusFonts.getCustomFontsMeta();
@@ -4761,7 +4916,7 @@
         listEl.innerHTML = `<div class="typo-custom-empty">No custom fonts imported yet.</div>`;
       } else {
         listEl.innerHTML = customs.map((c) => `
-          <div class="typo-custom-row">
+          <div class="typo-custom-row" data-lazy-fonts="${escapeHtml(c.id)}">
             <div class="typo-custom-info">
               <span class="typo-custom-name" style="font-family:${FocusFonts.previewFamilyName(c.id)}">${escapeHtml(c.name)}</span>
               <span class="typo-custom-meta">${escapeHtml((c.ext || '').toUpperCase())} · ${FocusFonts.fmtBytes(c.sizeBytes)}</span>
@@ -4769,6 +4924,7 @@
             <button type="button" class="typo-custom-del" data-del-custom-font="${escapeHtml(c.id)}" aria-label="Delete ${escapeHtml(c.name)}">×</button>
           </div>
         `).join('');
+        if (FocusFonts.observePreviews) FocusFonts.observePreviews(listEl);
       }
     }
   }
@@ -4780,17 +4936,23 @@
     const res = await FocusFonts.applyTypography(state.settings.typography, {
       onAfterApply: () => {
         reflowAfterFontChange();
+        if (state.view === 'events') updateEventTicks();
         if (state.view === 'timer') updateTimerTick();
         if (state.focusEventId) updateEventFocusTick();
+        if (state.view === 'settings' && state.activeSettingsPage === 'typography') {
+          renderTypoBadge($('typo-timer-badge'), $('typo-timer-badge-detail'), $('typo-timer-badge-sub'));
+          renderTypoPreviewTick();
+        }
       }
     });
+    if (state.view === 'events') updateEventTicks();
     if (state.view === 'timer') updateTimerTick();
     if (state.focusEventId) updateEventFocusTick();
     if (!opts.skipRender) {
       renderTypographySettings();
     } else {
-      FocusFonts.renderTimerText($('typo-preview-pomo'), '25:00');
-      FocusFonts.renderTimerText($('typo-preview-cd'), '130 : 08 : 22 : 31');
+      renderTypoBadge($('typo-timer-badge'), $('typo-timer-badge-detail'), $('typo-timer-badge-sub'));
+      renderTypoPreviewTick();
     }
     renderSettingsHubSummaries();
     return res;
@@ -4921,6 +5083,10 @@
       if (state.view === 'events') updateEventTicks();
       if (state.view === 'timer') updateTimerTick();
       if (state.focusEventId && state.focusFormat !== 2) updateEventFocusTick();
+      if (state.view === 'settings' && state.activeSettingsPage === 'typography') {
+        state.typoPreviewSec = state.typoPreviewSec > 0 ? state.typoPreviewSec - 1 : 128 * 86400 + 23 * 3600 + 56 * 60 + 52;
+        renderTypoPreviewTick();
+      }
     }, 1000);
   }
 
@@ -6454,20 +6620,110 @@
     }
 
     // Typography & Fonts controls
-    const handleFontTileClick = async (e) => {
-      const tile = e.target.closest('[data-font-id]');
-      if (!tile || !window.FocusFonts) return;
-      const role = tile.dataset.fontRole;
-      const fontId = tile.dataset.fontId;
-      const next = { ...FocusFonts.normalizeTypography(state.settings.typography) };
-      if (role === 'timer') next.timerFontId = fontId;
-      else next.uiFontId = fontId;
-      await applyAndSaveTypography(next);
-    };
-    const uiGrid = $('typo-ui-grid');
-    if (uiGrid) uiGrid.addEventListener('click', handleFontTileClick);
-    const timerGrid = $('typo-timer-grid');
-    if (timerGrid) timerGrid.addEventListener('click', handleFontTileClick);
+    const pairingsStrip = $('typo-pairings-strip');
+    if (pairingsStrip) {
+      pairingsStrip.addEventListener('click', async (e) => {
+        const card = e.target.closest('[data-pairing-id]');
+        if (!card || !window.FocusFonts) return;
+        const pairing = (FocusFonts.PAIRINGS || []).find((p) => p.id === card.dataset.pairingId);
+        if (!pairing) return;
+        const cur = FocusFonts.normalizeTypography(state.settings.typography);
+        const next = {
+          ...cur,
+          uiFontId: pairing.uiFontId,
+          timerFontId: pairing.timerFontId,
+          matchUiForTimer: false
+        };
+        await applyAndSaveTypography(next);
+        showToast(`Applied ${pairing.name}`);
+      });
+    }
+
+    const targetSwitch = $('typo-target-switch');
+    if (targetSwitch) {
+      targetSwitch.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-typo-target]');
+        if (!btn) return;
+        const nextTarget = btn.dataset.typoTarget === 'timer' ? 'timer' : 'ui';
+        if (state.typoTarget === nextTarget) return;
+        state.typoTarget = nextTarget;
+        renderTypographySettings();
+      });
+    }
+
+    const searchInput = $('typo-search-input');
+    const searchClear = $('typo-search-clear');
+    if (searchInput) {
+      searchInput.addEventListener('input', () => {
+        state.typoSearch = searchInput.value || '';
+        if (searchClear) searchClear.classList.toggle('hidden', !state.typoSearch.length);
+        const typo = FocusFonts.normalizeTypography(state.settings.typography);
+        renderTypoGenrePills(typo);
+        renderTypoFontGrid(typo);
+      });
+    }
+    if (searchClear && searchInput) {
+      searchClear.addEventListener('click', () => {
+        state.typoSearch = '';
+        searchInput.value = '';
+        searchClear.classList.add('hidden');
+        const typo = FocusFonts.normalizeTypography(state.settings.typography);
+        renderTypoGenrePills(typo);
+        renderTypoFontGrid(typo);
+        searchInput.focus();
+      });
+    }
+
+    const genrePills = $('typo-genre-pills');
+    if (genrePills) {
+      genrePills.addEventListener('click', (e) => {
+        const pill = e.target.closest('[data-typo-genre]');
+        if (!pill) return;
+        state.typoGenre = pill.dataset.typoGenre;
+        if (state.typoSearch) {
+          state.typoSearch = '';
+          if (searchInput) searchInput.value = '';
+          if (searchClear) searchClear.classList.add('hidden');
+        }
+        const typo = FocusFonts.normalizeTypography(state.settings.typography);
+        renderTypoGenrePills(typo);
+        renderTypoFontGrid(typo);
+      });
+    }
+
+    const fontGrid = $('typo-font-grid');
+    if (fontGrid) {
+      fontGrid.addEventListener('click', async (e) => {
+        if (!window.FocusFonts) return;
+        const favBtn = e.target.closest('[data-fav-font]');
+        if (favBtn) {
+          e.stopPropagation();
+          const fid = favBtn.dataset.favFont;
+          const cur = FocusFonts.normalizeTypography(state.settings.typography);
+          const favSet = new Set(cur.favorites || []);
+          const added = !favSet.has(fid);
+          if (added) favSet.add(fid);
+          else favSet.delete(fid);
+          cur.favorites = Array.from(favSet);
+          state.settings.typography = cur;
+          await FocusDB.saveSettings(state.settings);
+          renderTypoGenrePills(cur);
+          renderTypoFontGrid(cur);
+          return;
+        }
+        const selBtn = e.target.closest('[data-font-id]');
+        if (!selBtn) return;
+        const fontId = selBtn.dataset.fontId;
+        const next = { ...FocusFonts.normalizeTypography(state.settings.typography) };
+        if (state.typoTarget === 'timer') {
+          next.matchUiForTimer = false;
+          next.timerFontId = fontId;
+        } else {
+          next.uiFontId = fontId;
+        }
+        await applyAndSaveTypography(next);
+      });
+    }
 
     const matchToggle = $('typo-match-toggle');
     if (matchToggle) {
@@ -6554,6 +6810,7 @@
         const cur = FocusFonts.normalizeTypography(state.settings.typography);
         if (cur.uiFontId === id) cur.uiFontId = 'roboto';
         if (cur.timerFontId === id) cur.timerFontId = 'roboto';
+        cur.favorites = (cur.favorites || []).filter((fid) => fid !== id);
         await applyAndSaveTypography(cur);
         renderAboutCounts();
         showToast('Custom font removed');
@@ -6564,7 +6821,8 @@
     if (resetTypoBtn) {
       resetTypoBtn.addEventListener('click', async () => {
         if (!window.FocusFonts) return;
-        await applyAndSaveTypography({ ...FocusFonts.DEFAULT_TYPOGRAPHY });
+        const cur = FocusFonts.normalizeTypography(state.settings.typography);
+        await applyAndSaveTypography({ ...FocusFonts.DEFAULT_TYPOGRAPHY, favorites: cur.favorites || [] });
         showToast('Typography reset to Roboto');
       });
     }
