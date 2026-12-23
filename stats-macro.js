@@ -85,7 +85,7 @@ window.FocusStatsMacro = (() => {
     const m = totalMin % 60;
     const ap = h24 < 12 ? 'AM' : 'PM';
     const h12 = h24 % 12 || 12;
-    return `${ap} ${h12}:${pad2(m)}`;
+    return `${h12}:${pad2(m)} ${ap}`;
   }
 
   function fmtOffset24(offH, resetHour) {

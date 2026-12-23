@@ -1,4 +1,4 @@
-const CACHE_NAME = 'focus-os-v25';
+const CACHE_NAME = 'focus-os-v26';
 const AUDIO_CACHE_NAME = 'focus-os-audio-v1';
 const FONT_CACHE_NAME = 'focus-os-fonts-v1';
 
@@ -12,9 +12,9 @@ const ASSETS = [
   './fonts.js?v=25',
   './queue.js?v=25',
   './audio.js?v=25',
-  './stats-day.js?v=25',
-  './stats-macro.js?v=25',
-  './stats-extra.js?v=25',
+  './stats-day.js?v=26',
+  './stats-macro.js?v=26',
+  './stats-extra.js?v=26',
   './app.js?v=25',
   './studycon-knight.webp?v=8',
   './studycon-general.webp?v=8',

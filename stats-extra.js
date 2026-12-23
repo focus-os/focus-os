@@ -64,7 +64,7 @@ window.FocusStatsExtra = (() => {
     const h = d.getHours();
     const m = d.getMinutes();
     const ap = h < 12 ? 'AM' : 'PM';
-    return `${ap} ${h % 12 || 12}:${pad2(m)}`;
+    return `${h % 12 || 12}:${pad2(m)} ${ap}`;
   }
   function escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, (c) => ({
