@@ -22,9 +22,11 @@
   let state = {
     view: 'events',
     prevView: 'events',
+    activeSettingsPage: null, // null | 'appearance' | 'typography' | 'timer' | 'data' | 'about'
     eventTab: 'active',
     statsTab: 'day',
     settings: null,
+    storageCounts: { sessions: 0, events: 0, subjects: 0, breaks: 0, localTracks: 0, customFonts: 0 },
     subjects: [],
     events: [],
     sessions: [],
@@ -262,6 +264,10 @@
           return;
         }
         if (state.view === 'settings') {
+          if (state.activeSettingsPage !== null) {
+            openSettingsPage(null);
+            return;
+          }
           switchView(state.prevView);
           return;
         }
@@ -410,7 +416,12 @@
     initIconsAndControls();
     bindEvents();
     applyTheme();
+    if (window.FocusFonts) {
+      await FocusFonts.refreshCustomFontsMeta();
+      await FocusFonts.applyTypography(state.settings.typography, { onAfterApply: reflowAfterFontChange });
+    }
     renderAll();
+    reflowAfterFontChange();
     syncYtHostPosition();
     startClockLoop();
   }
@@ -488,6 +499,12 @@
     if (!state.subjects.find((s) => s.id === state.settings.activeSubjectId) && state.subjects[0]) {
       state.settings.activeSubjectId = state.subjects[0].id;
     }
+    if (window.FocusFonts) {
+      state.settings.typography = FocusFonts.normalizeTypography(state.settings.typography);
+    }
+    if (window.FocusDB && FocusDB.getStorageCounts) {
+      state.storageCounts = await FocusDB.getStorageCounts().catch(() => state.storageCounts);
+    }
   }
 
   function initIconsAndControls() {
@@ -501,6 +518,10 @@
       setHtml('music-shuffle-local-icon', FocusIcons.UI.shuffle);
       setHtml('music-np-local-fallback', renderMinimalGlyphPlate('local'));
       setHtml('music-np-stream-thumb-fallback', renderMinimalGlyphPlate('stream'));
+      document.querySelectorAll('[data-set-icon]').forEach((el) => {
+        const key = el.getAttribute('data-set-icon');
+        if (key && FocusIcons.UI[key]) el.innerHTML = FocusIcons.UI[key];
+      });
     }
     const sel = $('set-reset-hour');
     sel.innerHTML = '';
@@ -608,9 +629,55 @@
       renderMusicView();
       startYtSyncLoop(280);
     }
-    if (viewName === 'settings') renderSettings();
+    if (viewName === 'settings') {
+      state.activeSettingsPage = null;
+      renderSettings();
+      if (window.FocusDB && FocusDB.getStorageCounts) {
+        FocusDB.getStorageCounts().then((counts) => {
+          state.storageCounts = counts;
+          renderSettingsHubSummaries();
+          if (state.activeSettingsPage === 'about') renderAboutCounts();
+        }).catch(() => {});
+      }
+    }
     syncYtHostPosition();
   }
+
+  function reflowAfterFontChange() {
+    // 1. Re-measure Now Playing marquee title
+    const npTitle = $('music-np-title');
+    if (npTitle && npTitle._marqueeState) {
+      npTitle._marqueeState.lastMeasuredKey = null;
+      if (typeof applyMarqueeMeasurement === 'function') {
+        applyMarqueeMeasurement(npTitle, true);
+      }
+    }
+
+    // 2. Keep 5-tab mobile header on one single line without overflow
+    const navTabs = document.querySelector('.nav-tabs');
+    if (navTabs) {
+      navTabs.classList.remove('nav-compact');
+      const topbar = $('main-topbar');
+      const maxW = topbar ? Math.max(0, topbar.clientWidth - 16) : window.innerWidth - 16;
+      if (navTabs.scrollWidth > maxW + 1 || navTabs.scrollWidth > navTabs.clientWidth + 1) {
+        navTabs.classList.add('nav-compact');
+      }
+    }
+
+    // 3. Keep Fullscreen Event Countdown strictly single-line
+    const digitsEl = $('ef-digits');
+    if (digitsEl && state.focusEventId) {
+      digitsEl.style.setProperty('--fs-timer-fit-scale', '1');
+      const parent = $('ef-center');
+      const avail = parent ? Math.max(200, parent.clientWidth - 8) : Math.max(200, window.innerWidth - 32);
+      const actual = digitsEl.scrollWidth;
+      if (actual > avail + 1) {
+        const ratio = Math.max(0.45, Math.min(1, (avail / actual) * 0.96));
+        digitsEl.style.setProperty('--fs-timer-fit-scale', ratio.toFixed(4));
+      }
+    }
+  }
+  window.reflowAfterFontChange = reflowAfterFontChange;
 
   function bindSwipeNavigation() {
     let startX = 0, startY = 0, startT = 0, tracking = false;
@@ -624,7 +691,7 @@
       if (!el || typeof el.closest !== 'function') return false;
       if (state.isDraggingReorder || state.isScrubbingMusic || state.isScrubbingStream) return true;
       if (el.closest('input, select, textarea, option, label')) return true;
-      if (el.closest('.obs-slider, .music-scrubber, .music-progress-track, .reorder-handle, [data-drag-handle], .reorder-step-btn, .audio-genres, .music-genres, .music-pill-bar, .playlist-tabs-bar, .stats-subtabs, .local-batch-bar, .obs-row-menu')) return true;
+      if (el.closest('.obs-slider, .set-slider, .music-scrubber, .music-progress-track, .reorder-handle, [data-drag-handle], .reorder-step-btn, .audio-genres, .music-genres, .music-pill-bar, .playlist-tabs-bar, .stats-subtabs, .local-batch-bar, .obs-row-menu')) return true;
       let node = el;
       while (node && node !== document.body) {
         if (node.scrollWidth > node.clientWidth + 4) {
@@ -679,6 +746,14 @@
       const dx = t.clientX - startX;
       const dy = t.clientY - startY;
       const dt = Date.now() - startT;
+
+      // Inside a Settings sub-page, swiping right returns to Settings Hub
+      if (state.view === 'settings' && state.activeSettingsPage !== null) {
+        if (dt <= 650 && Math.abs(dx) > Math.abs(dy) * 1.4 && dx >= (dt < 220 ? 36 : 54)) {
+          openSettingsPage(null);
+        }
+        return;
+      }
 
       let nextView = null;
       if (window.FocusQueue && FocusQueue.resolveSwipeTarget) {
@@ -952,7 +1027,17 @@
         const h = Math.floor((rem % 86400000) / 3600000);
         const m = Math.floor((rem % 3600000) / 60000);
         const s = Math.floor((rem % 60000) / 1000);
-        cdEl.innerHTML = `${String(d).padStart(2, '0')}<span class="unit">d</span>${String(h).padStart(2, '0')}<span class="unit">h</span>${String(m).padStart(2, '0')}<span class="unit">m</span>${String(s).padStart(2, '0')}<span class="unit">s</span>`;
+        const dd = String(d).padStart(2, '0');
+        const hh = String(h).padStart(2, '0');
+        const mm = String(m).padStart(2, '0');
+        const ss = String(s).padStart(2, '0');
+        const nonTab = document.documentElement.dataset.timerNonTabular === 'true';
+        if (nonTab) {
+          const wrapDigits = (str) => str.split('').map((ch) => `<span class="t-digit">${ch}</span>`).join('');
+          cdEl.innerHTML = `${wrapDigits(dd)}<span class="unit">d</span>${wrapDigits(hh)}<span class="unit">h</span>${wrapDigits(mm)}<span class="unit">m</span>${wrapDigits(ss)}<span class="unit">s</span>`;
+        } else {
+          cdEl.innerHTML = `${dd}<span class="unit">d</span>${hh}<span class="unit">h</span>${mm}<span class="unit">m</span>${ss}<span class="unit">s</span>`;
+        }
 
         const barEl = document.querySelector(`[data-bar-id="${ev.id}"]`);
         if (barEl) {
@@ -1015,34 +1100,50 @@
 
     const digitsEl = $('ef-digits');
     const unitsEl = $('ef-units');
+    const renderNum = (el, s) => {
+      if (window.FocusFonts && FocusFonts.renderTimerText) FocusFonts.renderTimerText(el, s);
+      else el.textContent = s;
+    };
     if (state.focusFormat === 0) {
       const dStr = String(d).padStart(2, '0');
       const hStr = String(h).padStart(2, '0');
       const mStr = String(m).padStart(2, '0');
       const sStr = String(s).padStart(2, '0');
-      digitsEl.className = `focus-digits tabular mode-dhms${d >= 1000 ? ' is-long' : ''}`;
-      digitsEl.innerHTML = `<div class="focus-cd-grid">`
-        + `<div class="focus-cd-col"><span class="focus-cd-num">${dStr}</span><span class="focus-cd-lbl">DAYS</span></div>`
-        + `<span class="focus-cd-sep">:</span>`
-        + `<div class="focus-cd-col"><span class="focus-cd-num">${hStr}</span><span class="focus-cd-lbl">HRS</span></div>`
-        + `<span class="focus-cd-sep">:</span>`
-        + `<div class="focus-cd-col"><span class="focus-cd-num">${mStr}</span><span class="focus-cd-lbl">MIN</span></div>`
-        + `<span class="focus-cd-sep">:</span>`
-        + `<div class="focus-cd-col"><span class="focus-cd-num">${sStr}</span><span class="focus-cd-lbl">SEC</span></div>`
-        + `</div>`;
+      const desiredCls = `focus-digits tabular mode-dhms${d >= 1000 ? ' is-long' : ''}`;
+      if (digitsEl.className !== desiredCls) digitsEl.className = desiredCls;
+      if (!digitsEl.querySelector('.focus-cd-grid')) {
+        digitsEl.innerHTML = `<div class="focus-cd-grid">`
+          + `<div class="focus-cd-col"><span class="focus-cd-num" id="ef-num-d"></span><span class="focus-cd-lbl">DAYS</span></div>`
+          + `<span class="focus-cd-sep">:</span>`
+          + `<div class="focus-cd-col"><span class="focus-cd-num" id="ef-num-h"></span><span class="focus-cd-lbl">HRS</span></div>`
+          + `<span class="focus-cd-sep">:</span>`
+          + `<div class="focus-cd-col"><span class="focus-cd-num" id="ef-num-m"></span><span class="focus-cd-lbl">MIN</span></div>`
+          + `<span class="focus-cd-sep">:</span>`
+          + `<div class="focus-cd-col"><span class="focus-cd-num" id="ef-num-s"></span><span class="focus-cd-lbl">SEC</span></div>`
+          + `</div>`;
+      }
+      renderNum($('ef-num-d'), dStr);
+      renderNum($('ef-num-h'), hStr);
+      renderNum($('ef-num-m'), mStr);
+      renderNum($('ef-num-s'), sStr);
       unitsEl.classList.add('hidden');
       $('ef-btn-format').textContent = 'Format: D:H:M:S';
     } else if (state.focusFormat === 1) {
       const totalH = Math.floor(rem / 3600000);
       digitsEl.className = `focus-digits tabular mode-hours${totalH >= 10000 ? ' is-long' : ''}`;
-      digitsEl.textContent = `${totalH}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+      renderNum(digitsEl, `${totalH}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`);
       unitsEl.classList.add('hidden');
       $('ef-btn-format').textContent = 'Format: Total Hrs';
     } else {
       digitsEl.className = `focus-digits tabular mode-cs${d >= 1000 ? ' is-long' : ''}`;
-      digitsEl.textContent = `${String(d).padStart(2, '0')}:${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+      renderNum(digitsEl, `${String(d).padStart(2, '0')}:${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`);
       unitsEl.classList.add('hidden');
       $('ef-btn-format').textContent = 'Format: Centisec';
+    }
+    const fitKey = `${state.focusFormat}:${d >= 1000 ? 'L' : 'S'}:${document.documentElement.dataset.timerNonTabular || 'false'}`;
+    if (digitsEl.dataset.fitKey !== fitKey) {
+      digitsEl.dataset.fitKey = fitKey;
+      reflowAfterFontChange();
     }
 
     const studiedMs = getStudiedMsInRange(ev.startTime, ev.endTime);
@@ -1215,6 +1316,11 @@
     const now = Date.now();
     const { todaySec, subjectSec } = getTodayTotals();
 
+    const renderTimer = (el, s) => {
+      if (window.FocusFonts && FocusFonts.renderTimerText) FocusFonts.renderTimerText(el, s);
+      else el.textContent = s;
+    };
+
     if (state.running) {
       const elapsedMs = Math.max(0, now - state.running.startTime);
       if (state.running.mode === 'pomodoro') {
@@ -1224,24 +1330,24 @@
           return;
         }
         $('timer-state-label').textContent = state.running.pomoPhase === 'work' ? 'Focusing · Pomodoro' : 'Break · Pomodoro';
-        $('timer-display').textContent = fmtHMS(Math.ceil(remMs / 1000));
+        renderTimer($('timer-display'), fmtHMS(Math.ceil(remMs / 1000)));
       } else {
         $('timer-state-label').textContent = 'Focusing';
-        $('timer-display').textContent = fmtHMS(elapsedMs / 1000);
+        renderTimer($('timer-display'), fmtHMS(elapsedMs / 1000));
       }
     } else {
       if (state.timerMode === 'pomodoro') {
         const mins = state.pomoPhase === 'work' ? state.settings.pomoWorkMin : state.settings.pomoBreakMin;
         $('timer-state-label').textContent = state.pomoPhase === 'work' ? 'Pomodoro Ready' : 'Break Ready';
-        $('timer-display').textContent = fmtHMS(mins * 60);
+        renderTimer($('timer-display'), fmtHMS(mins * 60));
       } else {
         $('timer-state-label').textContent = 'Ready';
-        $('timer-display').textContent = '0:00:00';
+        renderTimer($('timer-display'), '0:00:00');
       }
     }
 
-    $('timer-subject-total').textContent = fmtHMS(subjectSec);
-    $('timer-today-total').textContent = fmtHMS(todaySec);
+    renderTimer($('timer-subject-total'), fmtHMS(subjectSec));
+    renderTimer($('timer-today-total'), fmtHMS(todaySec));
 
     // Daily goal hairline bar under Today
     const goalH = Number(state.settings.dailyGoalHours) || 0;
@@ -4433,7 +4539,263 @@
     }
   }
 
-  // ---------- SETTINGS ----------
+  // ---------- SETTINGS HUB + SUB-PAGES ----------
+  const SETTINGS_PAGE_TITLES = {
+    appearance: 'Display & Appearance',
+    typography: 'Typography & Fonts',
+    timer: 'Timer & Focus',
+    data: 'Data & Backup',
+    about: 'About & Storage'
+  };
+
+  function fmtHour12(h) {
+    const n = ((parseInt(h, 10) || 0) % 24 + 24) % 24;
+    const suffix = n < 12 ? 'AM' : 'PM';
+    const hr12 = n % 12 === 0 ? 12 : n % 12;
+    return `${hr12}:00 ${suffix}`;
+  }
+
+  function syncSettingsSliderFill(el) {
+    if (!el) return;
+    const min = parseFloat(el.min) || 0;
+    const max = parseFloat(el.max) || 100;
+    const val = parseFloat(el.value) || 0;
+    const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+    el.style.setProperty('--slider-pct', `${Math.max(0, Math.min(100, pct)).toFixed(2)}%`);
+  }
+
+  function openSettingsPage(pageId) {
+    const valid = pageId && Object.prototype.hasOwnProperty.call(SETTINGS_PAGE_TITLES, pageId);
+    state.activeSettingsPage = valid ? pageId : null;
+    const hub = $('settings-hub');
+    const shell = $('settings-subpage-shell');
+    const titleEl = $('settings-subpage-title');
+
+    if (hub) hub.classList.toggle('hidden', valid);
+    if (shell) shell.classList.toggle('hidden', !valid);
+    if (valid && titleEl) titleEl.textContent = SETTINGS_PAGE_TITLES[pageId];
+
+    document.querySelectorAll('.settings-subpage').forEach((sec) => {
+      sec.classList.toggle('hidden', !valid || sec.dataset.page !== pageId);
+    });
+
+    if (valid) {
+      if (pageId === 'typography') {
+        if (window.FocusFonts && FocusFonts.registerPreviewFaces) {
+          FocusFonts.registerPreviewFaces();
+        }
+        renderTypographySettings();
+      } else if (pageId === 'about') {
+        if (window.FocusDB && FocusDB.getStorageCounts) {
+          FocusDB.getStorageCounts().then((counts) => {
+            state.storageCounts = counts;
+            renderAboutCounts();
+            renderSettingsHubSummaries();
+          }).catch(() => {});
+        }
+        renderAboutCounts();
+      } else if (pageId === 'timer') {
+        refreshDndStatusUi();
+      }
+    } else {
+      renderSettingsHubSummaries();
+    }
+    window.scrollTo(0, 0);
+  }
+
+  function renderSettingsHubSummaries() {
+    const s = state.settings || {};
+    const packObj = (window.FocusIcons && FocusIcons.getPack) ? FocusIcons.getPack(s.studyconPack || 'knight') : null;
+    const sumApp = $('set-sum-appearance');
+    if (sumApp) {
+      sumApp.textContent = `Monochrome ${s.monochrome ? 'On' : 'Off'} · ${packObj ? packObj.name : 'Knight'}`;
+    }
+
+    const sumTypo = $('set-sum-typography');
+    if (sumTypo) {
+      sumTypo.textContent = window.FocusFonts
+        ? FocusFonts.getSummaryLabel(s.typography)
+        : 'UI: Roboto · Timer: Match UI';
+    }
+
+    const sumTimer = $('set-sum-timer');
+    if (sumTimer) {
+      const chimesOn = s.pomoChimes !== false;
+      sumTimer.textContent = `Day Reset ${fmtHour12(s.dayResetHour)} · Chimes ${chimesOn ? 'On' : 'Off'}`;
+    }
+
+    const sumData = $('set-sum-data');
+    if (sumData) {
+      sumData.textContent = s.lastBackupAt
+        ? fmtBackupAge(s.lastBackupAt)
+        : 'Export & import JSON backups';
+    }
+
+    const sumAbout = $('set-sum-about');
+    if (sumAbout) {
+      const c = state.storageCounts || {};
+      const sesCount = typeof c.sessions === 'number' ? c.sessions : state.sessions.length;
+      const locCount = typeof c.localTracks === 'number' ? c.localTracks : state.localTracksMeta.length;
+      const fontCount = window.FocusFonts ? FocusFonts.getCustomFontsMeta().length : (c.customFonts || 0);
+      sumAbout.textContent = `${sesCount} sessions · ${locCount} local tracks · ${fontCount} custom font${fontCount === 1 ? '' : 's'}`;
+    }
+  }
+
+  function renderAboutCounts() {
+    const grid = $('set-about-counts');
+    if (!grid) return;
+    const c = state.storageCounts || {};
+    const sesCount = typeof c.sessions === 'number' ? c.sessions : state.sessions.length;
+    const evCount = typeof c.events === 'number' ? c.events : state.events.length;
+    const subjCount = typeof c.subjects === 'number' ? c.subjects : state.subjects.length;
+    const brCount = typeof c.breaks === 'number' ? c.breaks : state.breaks.length;
+    const locCount = typeof c.localTracks === 'number' ? c.localTracks : state.localTracksMeta.length;
+    const fontCount = window.FocusFonts ? FocusFonts.getCustomFontsMeta().length : (c.customFonts || 0);
+    const items = [
+      ['Sessions', sesCount],
+      ['Events', evCount],
+      ['Subjects', subjCount],
+      ['Breaks', brCount],
+      ['Local Tracks', locCount],
+      ['Custom Fonts', fontCount]
+    ];
+    grid.innerHTML = items.map(([lbl, val]) => `
+      <div class="settings-stat-cell">
+        <span class="settings-stat-val tabular">${val}</span>
+        <span class="settings-stat-lbl">${escapeHtml(lbl)}</span>
+      </div>
+    `).join('');
+  }
+
+  function renderFontTileGrid(containerEl, activeId, roleAttr) {
+    if (!containerEl || !window.FocusFonts) return;
+    const customList = FocusFonts.getCustomFontsMeta();
+    const allFonts = [
+      ...FocusFonts.PRESETS.map((p) => ({ ...p, isCustom: false })),
+      ...customList.map((c) => ({ id: c.id, name: c.name, category: 'Custom', isCustom: true }))
+    ];
+    containerEl.innerHTML = allFonts.map((f) => {
+      const fam = FocusFonts.previewFamilyName(f.id);
+      const isActive = f.id === activeId;
+      const sample = roleAttr === 'timer' ? '01:23:45' : 'Aa Bb 09';
+      return `
+        <button type="button" class="typo-font-tile ${isActive ? 'active' : ''}" data-font-role="${roleAttr}" data-font-id="${escapeHtml(f.id)}">
+          <span class="typo-font-tile-top">
+            <span class="typo-font-tile-name" style="font-family:${fam}">${escapeHtml(f.name)}</span>
+            <span class="typo-font-tile-dot" aria-hidden="true"></span>
+          </span>
+          <span class="typo-font-tile-meta">
+            <span class="typo-font-tile-sample" style="font-family:${fam}">${sample}</span>
+            <span class="typo-font-tile-tag">${escapeHtml(f.category)}</span>
+          </span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  function renderTypographySettings() {
+    if (!window.FocusFonts) return;
+    const typo = FocusFonts.normalizeTypography(state.settings.typography);
+    state.settings.typography = typo;
+
+    renderFontTileGrid($('typo-ui-grid'), typo.uiFontId, 'ui');
+    renderFontTileGrid($('typo-timer-grid'), typo.timerFontId, 'timer');
+
+    const matchToggle = $('typo-match-toggle');
+    if (matchToggle) matchToggle.setAttribute('aria-checked', typo.matchUiForTimer ? 'true' : 'false');
+    const timerGridWrap = $('typo-timer-grid-wrap');
+    if (timerGridWrap) timerGridWrap.classList.toggle('hidden', typo.matchUiForTimer);
+
+    const autoCalToggle = $('typo-autocal-toggle');
+    if (autoCalToggle) autoCalToggle.setAttribute('aria-checked', typo.autoCalibrate ? 'true' : 'false');
+
+    const badge = $('typo-timer-badge');
+    const badgeSub = $('typo-timer-badge-sub');
+    if (badge) {
+      const info = FocusFonts.getTimerBadgeInfo();
+      badge.textContent = info.label;
+      badge.classList.toggle('is-guard', info.nonTabular);
+      if (badgeSub) {
+        badgeSub.textContent = info.nonTabular
+          ? `Non-tabular digits (Δ ${info.diff.toFixed(1)}px) · Fixed-width slots active`
+          : 'Native tabular-nums aligned (0.0px jitter)';
+      }
+    }
+
+    const uiScaleEl = $('typo-ui-scale');
+    const uiScaleVal = $('typo-ui-scale-val');
+    if (uiScaleEl) {
+      uiScaleEl.value = String(Math.round(typo.uiScale * 100));
+      syncSettingsSliderFill(uiScaleEl);
+    }
+    if (uiScaleVal) uiScaleVal.textContent = `${Math.round(typo.uiScale * 100)}%`;
+
+    const tScaleEl = $('typo-timer-scale');
+    const tScaleVal = $('typo-timer-scale-val');
+    if (tScaleEl) {
+      tScaleEl.value = String(Math.round(typo.timerScale * 100));
+      syncSettingsSliderFill(tScaleEl);
+    }
+    if (tScaleVal) tScaleVal.textContent = `${Math.round(typo.timerScale * 100)}%`;
+
+    const lsEl = $('typo-letter-spacing');
+    const lsVal = $('typo-letter-spacing-val');
+    if (lsEl) {
+      lsEl.value = String(Math.round(typo.letterSpacing * 100));
+      syncSettingsSliderFill(lsEl);
+    }
+    if (lsVal) {
+      const sign = typo.letterSpacing > 0 ? '+' : '';
+      lsVal.textContent = `${sign}${typo.letterSpacing.toFixed(2)}em`;
+    }
+
+    // Live preview numbers rendered via zero-jitter helper
+    FocusFonts.renderTimerText($('typo-preview-pomo'), '25:00');
+    FocusFonts.renderTimerText($('typo-preview-cd'), '130 : 08 : 22 : 31');
+
+    // Imported custom fonts list
+    const listEl = $('typo-custom-list');
+    if (listEl) {
+      const customs = FocusFonts.getCustomFontsMeta();
+      if (!customs.length) {
+        listEl.innerHTML = `<div class="typo-custom-empty">No custom fonts imported yet.</div>`;
+      } else {
+        listEl.innerHTML = customs.map((c) => `
+          <div class="typo-custom-row">
+            <div class="typo-custom-info">
+              <span class="typo-custom-name" style="font-family:${FocusFonts.previewFamilyName(c.id)}">${escapeHtml(c.name)}</span>
+              <span class="typo-custom-meta">${escapeHtml((c.ext || '').toUpperCase())} · ${FocusFonts.fmtBytes(c.sizeBytes)}</span>
+            </div>
+            <button type="button" class="typo-custom-del" data-del-custom-font="${escapeHtml(c.id)}" aria-label="Delete ${escapeHtml(c.name)}">×</button>
+          </div>
+        `).join('');
+      }
+    }
+  }
+
+  async function applyAndSaveTypography(nextTypo, opts = {}) {
+    if (!window.FocusFonts) return;
+    state.settings.typography = FocusFonts.normalizeTypography(nextTypo);
+    await FocusDB.saveSettings(state.settings);
+    const res = await FocusFonts.applyTypography(state.settings.typography, {
+      onAfterApply: () => {
+        reflowAfterFontChange();
+        if (state.view === 'timer') updateTimerTick();
+        if (state.focusEventId) updateEventFocusTick();
+      }
+    });
+    if (state.view === 'timer') updateTimerTick();
+    if (state.focusEventId) updateEventFocusTick();
+    if (!opts.skipRender) {
+      renderTypographySettings();
+    } else {
+      FocusFonts.renderTimerText($('typo-preview-pomo'), '25:00');
+      FocusFonts.renderTimerText($('typo-preview-cd'), '130 : 08 : 22 : 31');
+    }
+    renderSettingsHubSummaries();
+    return res;
+  }
+
   function renderSettings() {
     $('set-reset-hour').value = state.settings.dayResetHour;
     $('set-monochrome').textContent = state.settings.monochrome ? 'Pure Monochrome' : 'Subject Colors';
@@ -4459,7 +4821,7 @@
           <span class="settings-key">${escapeHtml(s.name)}</span>
           ${s.targetMin > 0 ? `<span class="muted-xs">(${s.targetMin}m/d)</span>` : ''}
         </div>
-        <button class="text-action muted" data-edit-subj="${s.id}">Edit</button>
+        <button type="button" class="set-obs-btn muted" data-edit-subj="${s.id}">Edit</button>
       </div>
     `).join('');
 
@@ -4470,7 +4832,7 @@
     const stepWrap = $('set-step-colors');
     if (stepWrap) {
       stepWrap.innerHTML = STEP_LINE_COLORS.map((c) => `
-        <button class="line-swatch ${c.toUpperCase() === curLineCol ? 'selected' : ''}" data-step-col="${c}" style="background:${c}" aria-label="Line color ${c}"></button>
+        <button type="button" class="line-swatch ${c.toUpperCase() === curLineCol ? 'selected' : ''}" data-step-col="${c}" style="background:${c}" aria-label="Line color ${c}"></button>
       `).join('') + `
         <label class="custom-color-label" title="Custom color">+<input type="color" class="custom-color-input" id="set-step-custom" value="${curLineCol.toLowerCase()}" /></label>
       `;
@@ -4482,13 +4844,18 @@
       scGrid.innerHTML = FocusIcons.PACKS.map((p) => {
         const previewStage = p.src ? 9 : 5;
         return `
-          <button class="studycon-option ${p.id === curPack ? 'selected' : ''}" data-studycon-pack="${p.id}">
+          <button type="button" class="studycon-option ${p.id === curPack ? 'selected' : ''}" data-studycon-pack="${p.id}">
             <div class="studycon-thumb">${FocusIcons.renderStudyIcon(0, p.id, previewStage)}</div>
             <span class="studycon-name">${escapeHtml(p.name)}</span>
           </button>
         `;
       }).join('');
     }
+
+    renderSettingsHubSummaries();
+    renderAboutCounts();
+    if (state.activeSettingsPage === 'typography') renderTypographySettings();
+    openSettingsPage(state.activeSettingsPage);
   }
 
   function openSubjectPicker() {
@@ -4579,7 +4946,13 @@
     document.querySelectorAll('.nav-tab').forEach((btn) => {
       btn.addEventListener('click', () => switchView(btn.dataset.view));
     });
-    $('btn-settings-back').addEventListener('click', () => switchView(state.prevView));
+    $('btn-settings-back').addEventListener('click', () => {
+      if (state.activeSettingsPage !== null) openSettingsPage(null);
+      else switchView(state.prevView);
+    });
+    window.addEventListener('resize', () => {
+      reflowAfterFontChange();
+    });
 
     // Events tabs & actions (including Mini-Checklist inline actions)
     $('ev-tab-active').addEventListener('click', () => {
@@ -6041,6 +6414,10 @@
         await FocusDB.importAll(parsed);
         await reloadAll();
         applyTheme();
+        if (window.FocusFonts) {
+          await FocusFonts.refreshCustomFontsMeta();
+          await FocusFonts.applyTypography(state.settings.typography, { onAfterApply: reflowAfterFontChange });
+        }
         renderAll();
         alert('Backup restored.');
       } catch (err) {
@@ -6063,6 +6440,132 @@
           }
         } catch (_) {}
         window.location.replace(`./index.html?refresh=${Date.now()}`);
+      });
+    }
+
+    // Settings Hub card navigation
+    const hubList = $('settings-hub-list');
+    if (hubList) {
+      hubList.addEventListener('click', (e) => {
+        const card = e.target.closest('[data-settings-page]');
+        if (!card) return;
+        openSettingsPage(card.dataset.settingsPage);
+      });
+    }
+
+    // Typography & Fonts controls
+    const handleFontTileClick = async (e) => {
+      const tile = e.target.closest('[data-font-id]');
+      if (!tile || !window.FocusFonts) return;
+      const role = tile.dataset.fontRole;
+      const fontId = tile.dataset.fontId;
+      const next = { ...FocusFonts.normalizeTypography(state.settings.typography) };
+      if (role === 'timer') next.timerFontId = fontId;
+      else next.uiFontId = fontId;
+      await applyAndSaveTypography(next);
+    };
+    const uiGrid = $('typo-ui-grid');
+    if (uiGrid) uiGrid.addEventListener('click', handleFontTileClick);
+    const timerGrid = $('typo-timer-grid');
+    if (timerGrid) timerGrid.addEventListener('click', handleFontTileClick);
+
+    const matchToggle = $('typo-match-toggle');
+    if (matchToggle) {
+      matchToggle.addEventListener('click', async () => {
+        if (!window.FocusFonts) return;
+        const cur = FocusFonts.normalizeTypography(state.settings.typography);
+        const next = { ...cur, matchUiForTimer: !cur.matchUiForTimer };
+        await applyAndSaveTypography(next);
+      });
+    }
+
+    const autoCalToggle = $('typo-autocal-toggle');
+    if (autoCalToggle) {
+      autoCalToggle.addEventListener('click', async () => {
+        if (!window.FocusFonts) return;
+        const cur = FocusFonts.normalizeTypography(state.settings.typography);
+        const next = { ...cur, autoCalibrate: !cur.autoCalibrate };
+        await applyAndSaveTypography(next);
+      });
+    }
+
+    const bindTypoSlider = (id, key, toValue, formatLabel, valId) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        syncSettingsSliderFill(el);
+        const rawVal = toValue(el.value);
+        const valEl = $(valId);
+        if (valEl) valEl.textContent = formatLabel(rawVal);
+        if (window.FocusFonts) {
+          const cur = FocusFonts.normalizeTypography(state.settings.typography);
+          cur[key] = rawVal;
+          state.settings.typography = cur;
+          document.documentElement.style.setProperty('--ui-font-scale', String(cur.uiScale));
+          document.documentElement.style.setProperty('--timer-font-scale', String(cur.timerScale));
+          document.documentElement.style.setProperty('--ui-letter-spacing', `${cur.letterSpacing}em`);
+          reflowAfterFontChange();
+        }
+      });
+      el.addEventListener('change', async () => {
+        if (!window.FocusFonts) return;
+        const cur = FocusFonts.normalizeTypography(state.settings.typography);
+        cur[key] = toValue(el.value);
+        await applyAndSaveTypography(cur, { skipRender: true });
+      });
+    };
+    bindTypoSlider('typo-ui-scale', 'uiScale', (v) => (parseInt(v, 10) || 100) / 100, (v) => `${Math.round(v * 100)}%`, 'typo-ui-scale-val');
+    bindTypoSlider('typo-timer-scale', 'timerScale', (v) => (parseInt(v, 10) || 100) / 100, (v) => `${Math.round(v * 100)}%`, 'typo-timer-scale-val');
+    bindTypoSlider('typo-letter-spacing', 'letterSpacing', (v) => (parseInt(v, 10) || 0) / 100, (v) => `${v > 0 ? '+' : ''}${v.toFixed(2)}em`, 'typo-letter-spacing-val');
+
+    const importBtn = $('typo-import-btn');
+    const importInput = $('typo-import-input');
+    if (importBtn && importInput) {
+      importBtn.addEventListener('click', () => importInput.click());
+      importInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file || !window.FocusFonts) return;
+        try {
+          const rec = await FocusFonts.importFontFile(file);
+          if (window.FocusDB && FocusDB.getStorageCounts) {
+            state.storageCounts = await FocusDB.getStorageCounts().catch(() => state.storageCounts);
+          }
+          const next = { ...FocusFonts.normalizeTypography(state.settings.typography), uiFontId: rec.id };
+          await applyAndSaveTypography(next);
+          renderAboutCounts();
+          showToast(`Imported font: ${rec.name}`);
+        } catch (err) {
+          showToast(err && err.message ? err.message : 'Invalid or corrupted font file.', 3000);
+        }
+      });
+    }
+
+    const customListEl = $('typo-custom-list');
+    if (customListEl) {
+      customListEl.addEventListener('click', async (e) => {
+        const delBtn = e.target.closest('[data-del-custom-font]');
+        if (!delBtn || !window.FocusFonts) return;
+        const id = delBtn.dataset.delCustomFont;
+        await FocusFonts.deleteCustomFont(id);
+        if (window.FocusDB && FocusDB.getStorageCounts) {
+          state.storageCounts = await FocusDB.getStorageCounts().catch(() => state.storageCounts);
+        }
+        const cur = FocusFonts.normalizeTypography(state.settings.typography);
+        if (cur.uiFontId === id) cur.uiFontId = 'roboto';
+        if (cur.timerFontId === id) cur.timerFontId = 'roboto';
+        await applyAndSaveTypography(cur);
+        renderAboutCounts();
+        showToast('Custom font removed');
+      });
+    }
+
+    const resetTypoBtn = $('typo-reset-btn');
+    if (resetTypoBtn) {
+      resetTypoBtn.addEventListener('click', async () => {
+        if (!window.FocusFonts) return;
+        await applyAndSaveTypography({ ...FocusFonts.DEFAULT_TYPOGRAPHY });
+        showToast('Typography reset to Roboto');
       });
     }
   }

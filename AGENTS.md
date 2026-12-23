@@ -25,9 +25,9 @@ Minimalist OLED study tracker PWA with a Capacitor 8 native Android shell (`com.
   - **Active Row Highlight:** `#111115` surface, `8px` rounded corners, and a crisp `6px` white indicator dot on the left.
   - **Artwork & Glow:** Square Local cover (or minimal fallback plate), `16:9` Stream thumbnail (plus floating `#yt-persistent-host` on Web PWA fallback), and deterministic procedural SVG Atmospheric Plates for Built-in tracks, backed by a whisper-faint tightly clipped ambient glow (`opacity: 0.06–0.08`, small blur).
   - **Stream Tab:** Single unified list merging visible presets and saved streams under `All (N)` (no separate `RECOMMENDED STREAMS` section and no duplicate right-column player/chapters panel).
-- **Typography:** Slender Roboto (`300` / `400` / `500`). Use `tabular-nums` on timers and counters.
+- **Typography & Settings Hub:** `fonts.js` + offline `assets/fonts/*.woff2` (10 bundled presets including Roboto, plus IndexedDB `customFonts` import excluded from JSON backups) drive `--font-ui` and `--font-timer` with Roboto proportion auto-calibration, zero-jitter fixed-width digit rendering for non-tabular timer fonts, and post-switch reflow guards. Settings (`#view-settings`) uses a 5-category obsidian Hub (`Display & Appearance`, `Typography & Fonts`, `Timer & Focus`, `Data & Backup`, `About & Storage`) with drill-down sub-pages, hardware back & swipe-right return-to-Hub navigation.
 - **Timer bottom bar:** Symmetric layout — `Awake` (left), circular Play/Pause (center), `Sound: On/Paused/Off` (right).
-- **Fullscreen Event Timer:** Single-line `tabular-nums` display.
+- **Fullscreen Event Timer:** Single-line `tabular-nums` display (auto-fitted via `--fs-timer-fit-scale`).
 
 ## 3. Audio & Native Android Rules
 

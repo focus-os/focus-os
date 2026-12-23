@@ -1,19 +1,32 @@
-const CACHE_NAME = 'focus-os-v23';
+const CACHE_NAME = 'focus-os-v24';
 const AUDIO_CACHE_NAME = 'focus-os-audio-v1';
 
-// Core app shell only — .opus audio tracks & tracks.json stay out of initial precache
+// Core app shell + bundled offline fonts — .opus audio tracks & tracks.json stay out of initial precache
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=23',
-  './icons.js?v=23',
-  './db.js?v=23',
-  './queue.js?v=23',
-  './audio.js?v=23',
-  './stats-day.js?v=23',
-  './stats-macro.js?v=23',
-  './stats-extra.js?v=23',
-  './app.js?v=23',
+  './styles.css?v=24',
+  './icons.js?v=24',
+  './db.js?v=24',
+  './fonts.js?v=24',
+  './queue.js?v=24',
+  './audio.js?v=24',
+  './stats-day.js?v=24',
+  './stats-macro.js?v=24',
+  './stats-extra.js?v=24',
+  './app.js?v=24',
+  './assets/fonts/inter-var.woff2',
+  './assets/fonts/poppins-400.woff2',
+  './assets/fonts/poppins-500.woff2',
+  './assets/fonts/poppins-600.woff2',
+  './assets/fonts/montserrat-var.woff2',
+  './assets/fonts/dm-sans-var.woff2',
+  './assets/fonts/space-grotesk-var.woff2',
+  './assets/fonts/outfit-var.woff2',
+  './assets/fonts/jetbrains-mono-var.woff2',
+  './assets/fonts/ibm-plex-mono-400.woff2',
+  './assets/fonts/ibm-plex-mono-500.woff2',
+  './assets/fonts/playfair-display-var.woff2',
   './studycon-knight.webp?v=8',
   './studycon-general.webp?v=8',
   './studycon-hamster-white.webp?v=8',

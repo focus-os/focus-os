@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=23" />
+  <link rel="stylesheet" href="./styles.css?v=24" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -379,149 +379,365 @@
     </div>
   </main>
 
-  <!-- VIEW: SETTINGS -->
+  <!-- VIEW: SETTINGS (OBSIDIAN HUB + SUB-PAGES) -->
   <main class="view" id="view-settings">
     <div class="settings-wrap">
-      <div class="settings-header">
-        <button class="text-action" id="btn-settings-back">&lt; Back</button>
-        <span class="settings-title">Settings</span>
-        <span></span>
-      </div>
+      <!-- HUB VIEW -->
+      <div class="settings-hub" id="settings-hub">
+        <div class="settings-hub-list" id="settings-hub-list">
+          <button type="button" class="settings-hub-card" data-settings-page="appearance">
+            <span class="settings-hub-icon" data-set-icon="palette" aria-hidden="true"></span>
+            <span class="settings-hub-body">
+              <span class="settings-hub-title">Display &amp; Appearance</span>
+              <span class="settings-hub-sub" id="set-sum-appearance">Monochrome Off · Knight</span>
+            </span>
+            <span class="settings-hub-chevron" data-set-icon="chevronRight" aria-hidden="true"></span>
+          </button>
 
-      <div class="settings-section-label">GENERAL</div>
-      <div class="settings-row">
-        <div class="settings-row-info">
-          <div class="settings-key">Day reset hour</div>
-          <div class="settings-sub">Start of your study day</div>
-        </div>
-        <select class="embedded-select" id="set-reset-hour"></select>
-      </div>
+          <button type="button" class="settings-hub-card" data-settings-page="typography">
+            <span class="settings-hub-icon" data-set-icon="typeGlyph" aria-hidden="true"></span>
+            <span class="settings-hub-body">
+              <span class="settings-hub-title">Typography &amp; Fonts</span>
+              <span class="settings-hub-sub" id="set-sum-typography">UI: Roboto · Timer: Match UI</span>
+            </span>
+            <span class="settings-hub-chevron" data-set-icon="chevronRight" aria-hidden="true"></span>
+          </button>
 
-      <div class="settings-row">
-        <div class="settings-row-info">
-          <div class="settings-key">Color mode</div>
-          <div class="settings-sub">Keep subject colors or force pure monochrome</div>
-        </div>
-        <button class="text-action" id="set-monochrome">Subject Colors</button>
-      </div>
+          <button type="button" class="settings-hub-card" data-settings-page="timer">
+            <span class="settings-hub-icon" data-set-icon="clock" aria-hidden="true"></span>
+            <span class="settings-hub-body">
+              <span class="settings-hub-title">Timer &amp; Focus</span>
+              <span class="settings-hub-sub" id="set-sum-timer">Day Reset 5:00 AM · Chimes On</span>
+            </span>
+            <span class="settings-hub-chevron" data-set-icon="chevronRight" aria-hidden="true"></span>
+          </button>
 
-      <div class="settings-row settings-row-col">
-        <div class="settings-row-info">
-          <div class="settings-key">Today line color</div>
-          <div class="settings-sub">Step comparison line &amp; ring color (orange default)</div>
-        </div>
-        <div class="inline-swatches" id="set-step-colors"></div>
-      </div>
+          <button type="button" class="settings-hub-card" data-settings-page="data">
+            <span class="settings-hub-icon" data-set-icon="database" aria-hidden="true"></span>
+            <span class="settings-hub-body">
+              <span class="settings-hub-title">Data &amp; Backup</span>
+              <span class="settings-hub-sub" id="set-sum-data">Export &amp; import JSON backups</span>
+            </span>
+            <span class="settings-hub-chevron" data-set-icon="chevronRight" aria-hidden="true"></span>
+          </button>
 
-      <div class="settings-row">
-        <div class="settings-row-info">
-          <div class="settings-key">Keep screen awake</div>
-          <div class="settings-sub">Auto-enable Wake Lock + AMOLED pixel shift</div>
-        </div>
-        <button class="text-action" id="set-keep-awake">On</button>
-      </div>
-
-      <div class="settings-section-label">TARGETS &amp; STREAKS</div>
-      <div class="settings-row">
-        <div class="settings-row-info">
-          <div class="settings-key">Daily study goal (hrs)</div>
-          <div class="settings-sub">Set 0 to hide goal line &amp; bar</div>
-        </div>
-        <input type="number" min="0" max="24" step="0.5" class="embedded-num" id="set-daily-goal" />
-      </div>
-
-      <div class="settings-row">
-        <div class="settings-row-info">
-          <div class="settings-key">Streak daily minimum (min)</div>
-          <div class="settings-sub">Minimum study time to count a streak day</div>
-        </div>
-        <input type="number" min="1" max="720" class="embedded-num" id="set-streak-min" />
-      </div>
-
-      <div class="settings-section-label">STUDYCON</div>
-      <div class="settings-row settings-row-col">
-        <div class="settings-row-info">
-          <div class="settings-key">Character pack</div>
-          <div class="settings-sub">Evolves across 10 daily study stages (0h → 10h+)</div>
-        </div>
-        <div class="studycon-picker-grid" id="set-studycon-grid"></div>
-      </div>
-
-      <div class="settings-section-label">POMODORO &amp; BREAKS</div>
-      <div class="settings-row">
-        <div class="settings-row-info">
-          <div class="settings-key">Pomodoro focus (min)</div>
-        </div>
-        <input type="number" min="1" max="180" class="embedded-num" id="set-pomo-work" />
-      </div>
-
-      <div class="settings-row">
-        <div class="settings-row-info">
-          <div class="settings-key">Pomodoro break (min)</div>
-        </div>
-        <input type="number" min="1" max="60" class="embedded-num" id="set-pomo-break" />
-      </div>
-
-      <div class="settings-row">
-        <div class="settings-row-info">
-          <div class="settings-key">Break prompt threshold (sec)</div>
-          <div class="settings-sub">Ask to log break if gap exceeds this</div>
-        </div>
-        <input type="number" min="5" max="3600" class="embedded-num" id="set-break-min" />
-      </div>
-
-      <div class="settings-row">
-        <div class="settings-row-info">
-          <div class="settings-key">Pomodoro chimes</div>
-          <div class="settings-sub">Sound &amp; vibration when a Pomodoro interval ends</div>
-        </div>
-        <button class="text-action" id="set-pomo-chimes">On</button>
-      </div>
-
-      <div class="settings-row" id="set-auto-dnd-row">
-        <div class="settings-row-info">
-          <div class="settings-key">Auto Do Not Disturb</div>
-          <div class="settings-sub" id="set-auto-dnd-sub">Silence notifications while studying (APK only)</div>
-        </div>
-        <button class="text-action muted" id="set-auto-dnd">Off</button>
-      </div>
-
-      <div class="dnd-perm-row hidden" id="set-dnd-perm-row">
-        <span class="dnd-perm-text">Grant DND access in Android Settings to enable Auto DND.</span>
-        <button class="hairline-btn" id="btn-open-dnd-settings">Open Settings</button>
-      </div>
-
-      <div class="settings-section-label">SUBJECTS</div>
-      <div class="settings-list" id="set-subjects-list"></div>
-      <div class="settings-row">
-        <button class="text-action" id="btn-add-subject">+ Add subject</button>
-      </div>
-
-      <div class="settings-section-label">BREAK TAGS</div>
-      <div class="settings-row">
-        <div class="embedded-tag-preview" id="set-tags-preview"></div>
-        <button class="text-action" id="btn-edit-tags-settings">Edit</button>
-      </div>
-
-      <div class="settings-section-label">DATA BACKUP</div>
-      <div class="settings-row">
-        <div class="settings-row-info">
-          <div class="settings-key">Local database (IndexedDB)</div>
-          <div class="settings-sub" id="set-storage-status">Protected offline storage</div>
-        </div>
-        <div class="row-actions">
-          <button class="text-action" id="btn-export-json">Export</button>
-          <button class="text-action" id="btn-import-json">Import</button>
-          <input type="file" id="input-import-file" accept=".json,application/json" class="hidden" />
+          <button type="button" class="settings-hub-card" data-settings-page="about">
+            <span class="settings-hub-icon" data-set-icon="info" aria-hidden="true"></span>
+            <span class="settings-hub-body">
+              <span class="settings-hub-title">About &amp; Storage</span>
+              <span class="settings-hub-sub" id="set-sum-about">0 sessions · 0 local tracks · 0 custom fonts</span>
+            </span>
+            <span class="settings-hub-chevron" data-set-icon="chevronRight" aria-hidden="true"></span>
+          </button>
         </div>
       </div>
 
-      <div class="settings-row">
-        <div class="settings-row-info">
-          <div class="settings-key" id="set-app-version">App cache (v23)</div>
-          <div class="settings-sub" id="set-app-version-sub">Reload latest files without touching your study data</div>
+      <!-- SUB-PAGE SHELL -->
+      <div class="settings-subpage-shell hidden" id="settings-subpage-shell">
+        <div class="settings-subpage-header">
+          <button type="button" class="settings-back-btn" id="btn-settings-back">
+            <span class="settings-back-icon" data-set-icon="arrowLeft" aria-hidden="true"></span>
+            <span>Settings</span>
+          </button>
+          <span class="settings-title" id="settings-subpage-title">Settings</span>
         </div>
-        <button class="text-action" id="btn-force-refresh">Force Refresh</button>
+
+        <!-- SUB-PAGE 1: DISPLAY & APPEARANCE -->
+        <section class="settings-subpage hidden" id="settings-page-appearance" data-page="appearance">
+          <div class="settings-card-label">DISPLAY</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Color mode</div>
+                <div class="settings-sub">Keep subject colors or force pure monochrome</div>
+              </div>
+              <button type="button" class="set-obs-btn" id="set-monochrome">Subject Colors</button>
+            </div>
+
+            <div class="settings-row settings-row-col">
+              <div class="settings-row-info">
+                <div class="settings-key">Today line color</div>
+                <div class="settings-sub">Step comparison line &amp; ring color (orange default)</div>
+              </div>
+              <div class="inline-swatches" id="set-step-colors"></div>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Keep screen awake</div>
+                <div class="settings-sub">Auto-enable Wake Lock + AMOLED pixel shift</div>
+              </div>
+              <button type="button" class="set-obs-btn" id="set-keep-awake">On</button>
+            </div>
+          </div>
+
+          <div class="settings-card-label">STUDYCON</div>
+          <div class="settings-card">
+            <div class="settings-row settings-row-col">
+              <div class="settings-row-info">
+                <div class="settings-key">Character pack</div>
+                <div class="settings-sub">Evolves across 10 daily study stages (0h → 10h+)</div>
+              </div>
+              <div class="studycon-picker-grid" id="set-studycon-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SUB-PAGE 2: TYPOGRAPHY & FONTS -->
+        <section class="settings-subpage hidden" id="settings-page-typography" data-page="typography">
+          <div class="settings-card-label">LIVE PREVIEW</div>
+          <div class="settings-card typo-preview-card" id="typo-preview-card">
+            <div class="typo-preview-tabs" aria-hidden="true">
+              <span>Events</span>
+              <span class="active">Timer</span>
+              <span>Stats</span>
+              <span>Music</span>
+              <span>Settings</span>
+            </div>
+            <div class="typo-preview-row">
+              <div class="typo-preview-track">
+                <span class="typo-preview-dot" aria-hidden="true"></span>
+                <div class="typo-preview-track-text">
+                  <span class="typo-preview-track-title">Rainy Rhodes Study Loop</span>
+                  <span class="typo-preview-track-sub">Deep Focus · 100% offline</span>
+                </div>
+              </div>
+              <span class="typo-preview-pill">Shuffle All</span>
+            </div>
+            <div class="typo-preview-timers">
+              <div class="typo-preview-timer-box">
+                <span class="typo-preview-timer-lbl">POMODORO</span>
+                <span class="typo-preview-timer-big tabular" id="typo-preview-pomo">25:00</span>
+              </div>
+              <div class="typo-preview-timer-box">
+                <span class="typo-preview-timer-lbl">EVENT COUNTDOWN</span>
+                <span class="typo-preview-timer-cd tabular" id="typo-preview-cd">130 : 08 : 22 : 31</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-card-label">UI FONT</div>
+          <div class="settings-card typo-picker-card">
+            <div class="typo-font-grid" id="typo-ui-grid"></div>
+          </div>
+
+          <div class="settings-card-label">TIMER &amp; NUMBERS FONT</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Match UI font</div>
+                <div class="settings-sub">Use the same typeface for clocks &amp; countdowns</div>
+              </div>
+              <button type="button" class="set-toggle" id="typo-match-toggle" role="switch" aria-checked="true" aria-label="Match UI font for Timer">
+                <span class="set-toggle-thumb"></span>
+              </button>
+            </div>
+            <div class="settings-row typo-badge-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Digit stability</div>
+                <div class="settings-sub" id="typo-timer-badge-sub">Canvas-checked across digits 0–9</div>
+              </div>
+              <span class="typo-badge" id="typo-timer-badge">Tabular</span>
+            </div>
+            <div class="typo-timer-grid-wrap hidden" id="typo-timer-grid-wrap">
+              <div class="typo-font-grid" id="typo-timer-grid"></div>
+            </div>
+          </div>
+
+          <div class="settings-card-label">FINE-TUNE PROPORTIONS</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Auto-calibrate proportions</div>
+                <div class="settings-sub">Normalize size &amp; baseline against Roboto</div>
+              </div>
+              <button type="button" class="set-toggle" id="typo-autocal-toggle" role="switch" aria-checked="true" aria-label="Auto-calibrate proportions">
+                <span class="set-toggle-thumb"></span>
+              </button>
+            </div>
+
+            <div class="settings-row settings-row-col">
+              <div class="typo-slider-head">
+                <label class="settings-key" for="typo-ui-scale">UI scale</label>
+                <span class="typo-slider-val tabular" id="typo-ui-scale-val">100%</span>
+              </div>
+              <input type="range" class="set-slider" id="typo-ui-scale" min="85" max="115" step="1" value="100" />
+            </div>
+
+            <div class="settings-row settings-row-col">
+              <div class="typo-slider-head">
+                <label class="settings-key" for="typo-timer-scale">Timer scale</label>
+                <span class="typo-slider-val tabular" id="typo-timer-scale-val">100%</span>
+              </div>
+              <input type="range" class="set-slider" id="typo-timer-scale" min="85" max="115" step="1" value="100" />
+            </div>
+
+            <div class="settings-row settings-row-col">
+              <div class="typo-slider-head">
+                <label class="settings-key" for="typo-letter-spacing">Letter spacing</label>
+                <span class="typo-slider-val tabular" id="typo-letter-spacing-val">0.00em</span>
+              </div>
+              <input type="range" class="set-slider" id="typo-letter-spacing" min="-2" max="4" step="1" value="0" />
+            </div>
+          </div>
+
+          <div class="settings-card-label">CUSTOM FONTS</div>
+          <div class="settings-card">
+            <div class="settings-row settings-row-col">
+              <div class="typo-custom-head">
+                <div class="settings-row-info">
+                  <div class="settings-key">Imported fonts</div>
+                  <div class="settings-sub">Stored privately offline · Excluded from JSON backups</div>
+                </div>
+                <button type="button" class="set-obs-btn" id="typo-import-btn">+ Import Font (.ttf / .otf / .woff2)</button>
+                <input type="file" id="typo-import-input" accept=".ttf,.otf,.woff2,font/ttf,font/otf,font/woff2" class="hidden" />
+              </div>
+              <div class="typo-custom-list" id="typo-custom-list"></div>
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Reset typography</div>
+                <div class="settings-sub">Restore Roboto, 100% scale &amp; default spacing</div>
+              </div>
+              <button type="button" class="set-obs-btn set-obs-btn-danger" id="typo-reset-btn">Reset Typography to Roboto</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- SUB-PAGE 3: TIMER & FOCUS -->
+        <section class="settings-subpage hidden" id="settings-page-timer" data-page="timer">
+          <div class="settings-card-label">SCHEDULE &amp; TARGETS</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Day reset hour</div>
+                <div class="settings-sub">Start of your study day</div>
+              </div>
+              <select class="embedded-select" id="set-reset-hour"></select>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Daily study goal (hrs)</div>
+                <div class="settings-sub">Set 0 to hide goal line &amp; bar</div>
+              </div>
+              <input type="number" min="0" max="24" step="0.5" class="embedded-num" id="set-daily-goal" />
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Streak daily minimum (min)</div>
+                <div class="settings-sub">Minimum study time to count a streak day</div>
+              </div>
+              <input type="number" min="1" max="720" class="embedded-num" id="set-streak-min" />
+            </div>
+          </div>
+
+          <div class="settings-card-label">POMODORO &amp; BREAKS</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Pomodoro focus (min)</div>
+              </div>
+              <input type="number" min="1" max="180" class="embedded-num" id="set-pomo-work" />
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Pomodoro break (min)</div>
+              </div>
+              <input type="number" min="1" max="60" class="embedded-num" id="set-pomo-break" />
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Break prompt threshold (sec)</div>
+                <div class="settings-sub">Ask to log break if gap exceeds this</div>
+              </div>
+              <input type="number" min="5" max="3600" class="embedded-num" id="set-break-min" />
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Pomodoro chimes</div>
+                <div class="settings-sub">Sound &amp; vibration when a Pomodoro interval ends</div>
+              </div>
+              <button type="button" class="set-obs-btn" id="set-pomo-chimes">On</button>
+            </div>
+
+            <div class="settings-row" id="set-auto-dnd-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Auto Do Not Disturb</div>
+                <div class="settings-sub" id="set-auto-dnd-sub">Silence notifications while studying (APK only)</div>
+              </div>
+              <button type="button" class="set-obs-btn muted" id="set-auto-dnd">Off</button>
+            </div>
+
+            <div class="dnd-perm-row hidden" id="set-dnd-perm-row">
+              <span class="dnd-perm-text">Grant DND access in Android Settings to enable Auto DND.</span>
+              <button type="button" class="set-obs-btn" id="btn-open-dnd-settings">Open Settings</button>
+            </div>
+          </div>
+
+          <div class="settings-card-label">SUBJECTS</div>
+          <div class="settings-card">
+            <div class="settings-list" id="set-subjects-list"></div>
+            <div class="settings-row">
+              <button type="button" class="set-obs-btn" id="btn-add-subject">+ Add subject</button>
+            </div>
+          </div>
+
+          <div class="settings-card-label">BREAK TAGS</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div class="embedded-tag-preview" id="set-tags-preview"></div>
+              <button type="button" class="set-obs-btn" id="btn-edit-tags-settings">Edit</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- SUB-PAGE 4: DATA & BACKUP -->
+        <section class="settings-subpage hidden" id="settings-page-data" data-page="data">
+          <div class="settings-card-label">JSON BACKUP</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Local database (IndexedDB)</div>
+                <div class="settings-sub" id="set-storage-status">Protected offline storage</div>
+              </div>
+              <div class="row-actions">
+                <button type="button" class="set-obs-btn" id="btn-export-json">Export</button>
+                <button type="button" class="set-obs-btn" id="btn-import-json">Import</button>
+                <input type="file" id="input-import-file" accept=".json,application/json" class="hidden" />
+              </div>
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Backup scope</div>
+                <div class="settings-sub">Includes events, subjects, sessions, breaks, chapters, and preferences (including active font settings). Local audio files and custom font binaries stay on-device and are excluded to keep backups lightweight.</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SUB-PAGE 5: ABOUT & STORAGE -->
+        <section class="settings-subpage hidden" id="settings-page-about" data-page="about">
+          <div class="settings-card-label">OFFLINE STORAGE</div>
+          <div class="settings-card">
+            <div class="settings-stats-grid" id="set-about-counts"></div>
+          </div>
+
+          <div class="settings-card-label">APP SHELL &amp; CACHE</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key" id="set-app-version">App cache (v24)</div>
+                <div class="settings-sub" id="set-app-version-sub">Reload latest files without touching your study data</div>
+              </div>
+              <button type="button" class="set-obs-btn" id="btn-force-refresh">Force Refresh</button>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   </main>
@@ -872,13 +1088,14 @@
     </div>
   </div>
 
-  <script src="./icons.js?v=23"></script>
-  <script src="./db.js?v=23"></script>
-  <script src="./queue.js?v=23"></script>
-  <script src="./audio.js?v=23"></script>
-  <script src="./stats-day.js?v=23"></script>
-  <script src="./stats-macro.js?v=23"></script>
-  <script src="./stats-extra.js?v=23"></script>
-  <script src="./app.js?v=23"></script>
+  <script src="./icons.js?v=24"></script>
+  <script src="./db.js?v=24"></script>
+  <script src="./fonts.js?v=24"></script>
+  <script src="./queue.js?v=24"></script>
+  <script src="./audio.js?v=24"></script>
+  <script src="./stats-day.js?v=24"></script>
+  <script src="./stats-macro.js?v=24"></script>
+  <script src="./stats-extra.js?v=24"></script>
+  <script src="./app.js?v=24"></script>
 </body>
 </html>

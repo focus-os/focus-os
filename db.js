@@ -1,8 +1,18 @@
 // Focus OS v15 — IndexedDB Offline Storage Engine
 window.FocusDB = (() => {
   const DB_NAME = 'FocusOS_DB';
-  const DB_VERSION = 3;
+  const DB_VERSION = 4;
   let db = null;
+
+  const DEFAULT_TYPOGRAPHY = {
+    uiFontId: 'roboto',
+    timerFontId: 'roboto',
+    matchUiForTimer: true,
+    autoCalibrate: true,
+    uiScale: 1.0,
+    timerScale: 1.0,
+    letterSpacing: 0
+  };
 
   const DEFAULT_SETTINGS = {
     dayResetHour: 5,
@@ -38,7 +48,8 @@ window.FocusDB = (() => {
     musicVolume: 0.48,
     ambienceVolume: 0.36,
     ambienceVolume2: 0.28,
-    lastBackupAt: null
+    lastBackupAt: null,
+    typography: { ...DEFAULT_TYPOGRAPHY }
   };
 
   const DEFAULT_SUBJECTS = [
@@ -76,6 +87,9 @@ window.FocusDB = (() => {
         }
         if (!d.objectStoreNames.contains('streamChapters')) {
           d.createObjectStore('streamChapters', { keyPath: 'videoId' });
+        }
+        if (!d.objectStoreNames.contains('customFonts')) {
+          d.createObjectStore('customFonts', { keyPath: 'id' });
         }
       };
       req.onsuccess = async () => {
@@ -194,10 +208,81 @@ window.FocusDB = (() => {
     return del('streamChapters', videoId);
   }
 
+  // Stream metadata only via cursor so font ArrayBuffers stay out of JS heap until applied
+  function getCustomFontsMeta() {
+    return new Promise((resolve, reject) => {
+      if (!db || !db.objectStoreNames.contains('customFonts')) return resolve([]);
+      const req = tx('customFonts', 'readonly').openCursor();
+      const list = [];
+      req.onsuccess = (e) => {
+        const cursor = e.target.result;
+        if (!cursor) {
+          list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          return resolve(list);
+        }
+        const v = cursor.value;
+        if (v && v.id) {
+          list.push({
+            id: v.id,
+            name: v.name || 'Custom Font',
+            fileName: v.fileName || '',
+            ext: v.ext || 'woff2',
+            sizeBytes: Number(v.sizeBytes) || (v.buffer ? v.buffer.byteLength : 0),
+            createdAt: Number(v.createdAt) || 0
+          });
+        }
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function getCustomFont(id) {
+    if (!id || !db || !db.objectStoreNames.contains('customFonts')) return Promise.resolve(null);
+    return getOne('customFonts', id);
+  }
+
+  function putCustomFont(record) {
+    return put('customFonts', record);
+  }
+
+  function delCustomFont(id) {
+    return del('customFonts', id);
+  }
+
+  function countStore(storeName) {
+    return new Promise((resolve) => {
+      if (!db || !db.objectStoreNames.contains(storeName)) return resolve(0);
+      const req = tx(storeName, 'readonly').count();
+      req.onsuccess = () => resolve(Number(req.result) || 0);
+      req.onerror = () => resolve(0);
+    });
+  }
+
+  async function getStorageCounts() {
+    const [sessions, events, subjects, breaks, localTracks, customFonts] = await Promise.all([
+      countStore('sessions'),
+      countStore('events'),
+      countStore('subjects'),
+      countStore('breaks'),
+      countStore('localTracks'),
+      countStore('customFonts')
+    ]);
+    return { sessions, events, subjects, breaks, localTracks, customFonts };
+  }
+
   async function getSettings() {
     const rows = await getAll('meta');
     const found = rows.find((r) => r.key === 'settings');
-    return { ...DEFAULT_SETTINGS, ...(found ? found.value : {}) };
+    const raw = found ? found.value : {};
+    return {
+      ...DEFAULT_SETTINGS,
+      ...raw,
+      typography: {
+        ...DEFAULT_TYPOGRAPHY,
+        ...(raw && raw.typography && typeof raw.typography === 'object' ? raw.typography : {})
+      }
+    };
   }
 
   async function saveSettings(settings) {
@@ -227,7 +312,7 @@ window.FocusDB = (() => {
     return `${y}-${m}-${d}`;
   }
 
-  // Default study-log backup strictly excludes localTracks binary blobs
+  // Default study-log backup strictly excludes localTracks & customFonts binary buffers
   async function exportAll() {
     const [events, subjects, sessions, breaks, settings, streamChapters] = await Promise.all([
       getAll('events'),
@@ -258,7 +343,11 @@ window.FocusDB = (() => {
       }
     }
     if (payload.settings) {
-      await saveSettings({ ...DEFAULT_SETTINGS, ...payload.settings });
+      const mergedTypo = {
+        ...DEFAULT_TYPOGRAPHY,
+        ...(payload.settings.typography && typeof payload.settings.typography === 'object' ? payload.settings.typography : {})
+      };
+      await saveSettings({ ...DEFAULT_SETTINGS, ...payload.settings, typography: mergedTypo });
     }
   }
 
@@ -275,6 +364,11 @@ window.FocusDB = (() => {
     getAllStreamChapters,
     putStreamChapters,
     delStreamChapters,
+    getCustomFontsMeta,
+    getCustomFont,
+    putCustomFont,
+    delCustomFont,
+    getStorageCounts,
     getSettings,
     saveSettings,
     getStudyDateKey,
