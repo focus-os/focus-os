@@ -82,6 +82,8 @@
     streamError: '',
     saveMixOpen: false,
     lastSavedSession: null, // { id, prevLastEnd }
+    selectedTrimDepth: 1.0,
+    ghostCache: { key: '', mode: 'off', studyDateKey: '', targetDayKey: '', targetTotalSec: 0, intervals: [] },
     toastTimer: null,
     backupBannerDismissed: false,
     rafId: null,
@@ -147,21 +149,33 @@
     if (!fn || !active || typeof fn.startTimer !== 'function') return;
     const subj = getSubject(active.subjectId);
     const isPomo = active.mode === 'pomodoro';
-    const triggerAtMillis = isPomo && active.targetMs ? (active.startTime + active.targetMs) : 0;
-    const baseEpochMs = isPomo ? triggerAtMillis : active.startTime;
-    const phaseLabel = isPomo
+    const isFlowBreak = active.mode === 'flowtime' && active.pomoPhase === 'break';
+    const isCountdown = (isPomo || isFlowBreak) && Boolean(active.targetMs);
+    const triggerAtMillis = isCountdown ? (active.startTime + active.targetMs) : 0;
+    const baseEpochMs = isCountdown ? triggerAtMillis : active.startTime;
+    const phaseLabel = isCountdown
       ? (active.pomoPhase === 'break' ? 'Break Complete' : 'Focus Complete')
       : 'Study Session';
+    const modeLabel = isFlowBreak
+      ? 'Flowtime Break'
+      : (active.mode === 'flowtime'
+        ? 'Flowtime'
+        : (isPomo ? (active.pomoPhase === 'break' ? 'Break' : 'Pomodoro') : 'Stopwatch'));
     fn.startTimer({
       subject: subj ? subj.name : 'Study Session',
-      modeLabel: isPomo ? (active.pomoPhase === 'break' ? 'Break' : 'Pomodoro') : 'Stopwatch',
-      isPomodoro: isPomo,
+      modeLabel,
+      isPomodoro: isCountdown,
       baseEpochMs,
       dndEnabled: Boolean(state.settings.autoDnd),
       chimesEnabled: state.settings.pomoChimes !== false,
       triggerAtMillis,
       phaseLabel
     }).catch(() => {});
+    if (isFlowBreak && triggerAtMillis && typeof fn.schedulePomodoroAlarm === 'function') {
+      try {
+        fn.schedulePomodoroAlarm({ triggerAtMillis, phaseLabel: 'Break Complete' }).catch(() => {});
+      } catch (_) {}
+    }
   }
 
   function syncNativeTimerStop(asPause = false) {
@@ -524,9 +538,22 @@
     if (!state.subjects.find((s) => s.id === state.settings.activeSubjectId) && state.subjects[0]) {
       state.settings.activeSubjectId = state.subjects[0].id;
     }
+    if (typeof state.settings.enableFlowtime !== 'boolean') state.settings.enableFlowtime = true;
+    if (typeof state.settings.enableEffectiveHours !== 'boolean') state.settings.enableEffectiveHours = true;
+    if (typeof state.settings.enableGhostMode !== 'boolean') state.settings.enableGhostMode = true;
+    if (![4, 5, 6].includes(Number(state.settings.flowtimeDivisor))) state.settings.flowtimeDivisor = 5;
+    if (!['off', 'yesterday', 'best'].includes(state.settings.ghostMode)) state.settings.ghostMode = 'off';
+    if (!state.running && typeof state.settings.timerMode === 'string') {
+      if (state.settings.timerMode === 'flowtime' && state.settings.enableFlowtime === false) {
+        state.timerMode = 'pomodoro';
+      } else if (['stopwatch', 'pomodoro', 'flowtime'].includes(state.settings.timerMode)) {
+        state.timerMode = state.settings.timerMode;
+      }
+    }
     if (window.FocusFonts) {
       state.settings.typography = FocusFonts.normalizeTypography(state.settings.typography);
     }
+    recomputeGhostCache();
     if (window.FocusDB && FocusDB.getStorageCounts) {
       state.storageCounts = await FocusDB.getStorageCounts().catch(() => state.storageCounts);
     }
@@ -1340,6 +1367,150 @@
     }
   }
 
+  function getFlowtimeEarnedMin(elapsedMs) {
+    const divisor = Number(state.settings && state.settings.flowtimeDivisor) || 5;
+    return Math.max(1, Math.round((Math.max(0, elapsedMs) / 60000) / divisor));
+  }
+
+  function getStudyDayStartMs(ts, resetHour) {
+    const d = new Date(ts);
+    const h = Number(resetHour) || 0;
+    const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, 0, 0, 0);
+    if (d.getHours() < h) {
+      start.setDate(start.getDate() - 1);
+    }
+    return start.getTime();
+  }
+
+  function fmtGhostDur(sec) {
+    const s = Math.max(0, Math.round(Math.abs(sec)));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (h > 0 && m > 0) return `${h}h ${m}m`;
+    if (h > 0) return `${h}h`;
+    return `${m}m`;
+  }
+
+  function recomputeGhostCache() {
+    if (!state.settings || state.settings.enableGhostMode === false) {
+      state.ghostCache = { key: '', mode: 'off', studyDateKey: '', targetDayKey: '', targetTotalSec: 0, intervals: [] };
+      return;
+    }
+    const mode = state.settings.ghostMode || 'off';
+    if (mode === 'off') {
+      state.ghostCache = { key: '', mode: 'off', studyDateKey: '', targetDayKey: '', targetTotalSec: 0, intervals: [] };
+      return;
+    }
+    const now = Date.now();
+    const resetH = Number(state.settings.dayResetHour) || 0;
+    const todayKey = FocusDB.getStudyDateKey(now, resetH);
+    const todayStartMs = getStudyDayStartMs(now, resetH);
+    const yestStartMs = todayStartMs - 86400000;
+    const yestKey = FocusDB.getStudyDateKey(yestStartMs + 3600000, resetH);
+
+    let targetDayKey = '';
+    if (mode === 'yesterday') {
+      targetDayKey = yestKey;
+    } else if (mode === 'best') {
+      const totals = Object.create(null);
+      for (const s of state.sessions) {
+        const k = FocusDB.getStudyDateKey(s.startTime, resetH);
+        if (k === todayKey) continue;
+        totals[k] = (totals[k] || 0) + (s.durationMs || 0) / 1000;
+      }
+      let bestSec = 0;
+      for (const k of Object.keys(totals)) {
+        if (totals[k] > bestSec) {
+          bestSec = totals[k];
+          targetDayKey = k;
+        }
+      }
+    }
+
+    const intervals = [];
+    let targetTotalSec = 0;
+    if (targetDayKey) {
+      for (const s of state.sessions) {
+        const k = FocusDB.getStudyDateKey(s.startTime, resetH);
+        if (k !== targetDayKey) continue;
+        const dayStartMs = getStudyDayStartMs(s.startTime, resetH);
+        const startOff = Math.max(0, (s.startTime - dayStartMs) / 1000);
+        const endOff = Math.max(startOff, (s.endTime - dayStartMs) / 1000);
+        intervals.push({ startOff, endOff });
+        targetTotalSec += (s.durationMs || 0) / 1000;
+      }
+    }
+
+    state.ghostCache = {
+      key: `${mode}:${todayKey}:${targetDayKey}`,
+      mode,
+      studyDateKey: todayKey,
+      targetDayKey,
+      targetTotalSec,
+      intervals
+    };
+  }
+
+  function getGhostTargetSecAtOffset(offsetSec) {
+    const cache = state.ghostCache;
+    if (!cache || !cache.intervals || cache.intervals.length === 0) return 0;
+    let sum = 0;
+    for (let i = 0; i < cache.intervals.length; i++) {
+      const iv = cache.intervals[i];
+      if (iv.startOff >= offsetSec) continue;
+      sum += Math.min(iv.endOff, offsetSec) - iv.startOff;
+    }
+    return sum;
+  }
+
+  function updateGhostStrip(todaySec, now) {
+    const row = $('timer-ghost-row');
+    const pill = $('timer-ghost-pill');
+    const strip = $('timer-ghost-strip');
+    const textEl = $('timer-ghost-strip-text');
+    const fillEl = $('timer-ghost-fill');
+    if (!row || !pill || !strip || !textEl || !fillEl) return;
+
+    const enabled = state.settings.enableGhostMode !== false;
+    row.classList.toggle('hidden', !enabled);
+    if (!enabled) {
+      strip.classList.add('hidden');
+      return;
+    }
+
+    const mode = state.settings.ghostMode || 'off';
+    const modeLabel = mode === 'yesterday' ? 'Yesterday' : (mode === 'best' ? 'Best Day' : 'Off');
+    pill.textContent = `Ghost: ${modeLabel}`;
+    pill.classList.toggle('active', mode !== 'off');
+
+    if (mode === 'off') {
+      strip.classList.add('hidden');
+      return;
+    }
+
+    const resetH = Number(state.settings.dayResetHour) || 0;
+    const todayKey = FocusDB.getStudyDateKey(now, resetH);
+    if (!state.ghostCache || state.ghostCache.mode !== mode || state.ghostCache.studyDateKey !== todayKey) {
+      recomputeGhostCache();
+    }
+
+    const dayStartMs = getStudyDayStartMs(now, resetH);
+    const offsetSec = Math.max(0, (now - dayStartMs) / 1000);
+    const ghostAtNow = getGhostTargetSecAtOffset(offsetSec);
+    const diffSec = todaySec - ghostAtNow;
+    const absDiffStr = fmtGhostDur(diffSec);
+    const deltaLabel = diffSec >= 0 ? `+${absDiffStr} ahead` : `-${absDiffStr} behind`;
+
+    textEl.textContent = `Ghost · ${modeLabel} ${fmtGhostDur(ghostAtNow)} · ${deltaLabel}`;
+    textEl.classList.toggle('is-ahead', diffSec >= 0);
+    textEl.classList.toggle('is-behind', diffSec < 0);
+
+    const denom = Math.max(ghostAtNow, todaySec, 1);
+    const pct = Math.min(100, (todaySec / denom) * 100);
+    fillEl.style.width = `${pct.toFixed(1)}%`;
+    strip.classList.remove('hidden');
+  }
+
   function renderTimerStatic() {
     const activeEvs = getActiveEventsSorted();
     let shown = activeEvs.find((e) => e.id === state.dDayEventId) || activeEvs[0] || null;
@@ -1354,11 +1525,34 @@
       $('timer-d-day').textContent = 'D-?';
     }
 
+    const flowEnabled = state.settings.enableFlowtime !== false;
+    const flowBtn = $('timer-mode-flowtime');
+    const flowSep = $('timer-flowtime-sep');
+    if (flowBtn) flowBtn.classList.toggle('hidden', !flowEnabled);
+    if (flowSep) flowSep.classList.toggle('hidden', !flowEnabled);
+    if (!flowEnabled && !state.running && state.timerMode === 'flowtime') {
+      state.timerMode = 'pomodoro';
+    }
+
     const isPomo = state.timerMode === 'pomodoro';
-    $('timer-mode-stopwatch').classList.toggle('active', !isPomo);
+    const isFlow = state.timerMode === 'flowtime';
+    const isStop = !isPomo && !isFlow;
+    $('timer-mode-stopwatch').classList.toggle('active', isStop);
     $('timer-mode-pomo').classList.toggle('active', isPomo);
+    if (flowBtn) flowBtn.classList.toggle('active', isFlow);
+
     $('timer-btn-reset-pomo').classList.toggle('hidden', !isPomo);
     $('timer-pomo-sep').classList.toggle('hidden', !isPomo);
+
+    const showTakeBreak = Boolean(
+      state.running &&
+      state.running.mode === 'flowtime' &&
+      state.running.pomoPhase !== 'break'
+    );
+    const tbBtn = $('timer-btn-take-break');
+    const tbSep = $('timer-break-sep');
+    if (tbBtn) tbBtn.classList.toggle('hidden', !showTakeBreak);
+    if (tbSep) tbSep.classList.toggle('hidden', !showTakeBreak);
 
     const subj = state.subjects.find((s) => s.id === state.settings.activeSubjectId) || state.subjects[0];
     if (subj) {
@@ -1382,6 +1576,9 @@
       else el.textContent = s;
     };
 
+    const earnedEl = $('timer-flowtime-earned');
+    let showEarned = false;
+
     if (state.running) {
       const elapsedMs = Math.max(0, now - state.running.startTime);
       if (state.running.mode === 'pomodoro') {
@@ -1392,6 +1589,21 @@
         }
         $('timer-state-label').textContent = state.running.pomoPhase === 'work' ? 'Focusing · Pomodoro' : 'Break · Pomodoro';
         renderTimer($('timer-display'), fmtHMS(Math.ceil(remMs / 1000)));
+      } else if (state.running.mode === 'flowtime' && state.running.pomoPhase === 'break') {
+        const remMs = (state.running.targetMs || 0) - elapsedMs;
+        if (remMs <= 0) {
+          handlePomodoroComplete();
+          return;
+        }
+        $('timer-state-label').textContent = 'Break · Flowtime';
+        renderTimer($('timer-display'), fmtHMS(Math.ceil(remMs / 1000)));
+      } else if (state.running.mode === 'flowtime') {
+        $('timer-state-label').textContent = 'Focusing · Flowtime';
+        renderTimer($('timer-display'), fmtHMS(elapsedMs / 1000));
+        if (earnedEl) {
+          earnedEl.textContent = `Earned break: ${getFlowtimeEarnedMin(elapsedMs)}m`;
+          showEarned = true;
+        }
       } else {
         $('timer-state-label').textContent = 'Focusing';
         renderTimer($('timer-display'), fmtHMS(elapsedMs / 1000));
@@ -1401,11 +1613,16 @@
         const mins = state.pomoPhase === 'work' ? state.settings.pomoWorkMin : state.settings.pomoBreakMin;
         $('timer-state-label').textContent = state.pomoPhase === 'work' ? 'Pomodoro Ready' : 'Break Ready';
         renderTimer($('timer-display'), fmtHMS(mins * 60));
+      } else if (state.timerMode === 'flowtime') {
+        $('timer-state-label').textContent = 'Flowtime Ready';
+        renderTimer($('timer-display'), '0:00:00');
       } else {
         $('timer-state-label').textContent = 'Ready';
         renderTimer($('timer-display'), '0:00:00');
       }
     }
+
+    if (earnedEl) earnedEl.classList.toggle('hidden', !showEarned);
 
     renderTimer($('timer-subject-total'), fmtHMS(subjectSec));
     renderTimer($('timer-today-total'), fmtHMS(todaySec));
@@ -1423,6 +1640,8 @@
       goalTrack.classList.add('hidden');
     }
 
+    updateGhostStrip(todaySec, now);
+
     const packId = state.settings.studyconPack || 'knight';
     const tier = FocusIcons.getStudyTier(todaySec, packId);
     const cacheKey = `${packId}:${tier.level}`;
@@ -1431,6 +1650,28 @@
       $('timer-icon-slot').dataset.level = cacheKey;
       $('timer-tier-label').textContent = tier.label;
     }
+  }
+
+  async function takeFlowtimeBreak() {
+    if (!state.running || state.running.mode !== 'flowtime' || state.running.pomoPhase === 'break') return;
+    const elapsedMs = Math.max(0, Date.now() - state.running.startTime);
+    const earnedMin = getFlowtimeEarnedMin(elapsedMs);
+    const subjId = state.running.subjectId;
+    await stopCurrentSession(true, false);
+    const now = Date.now();
+    state.running = {
+      subjectId: subjId,
+      startTime: now,
+      mode: 'flowtime',
+      pomoPhase: 'break',
+      targetMs: earnedMin * 60 * 1000
+    };
+    localStorage.setItem(ACTIVE_TIMER_KEY, JSON.stringify(state.running));
+    syncTimerToggleButton();
+    try {
+      syncNativeTimerStart(state.running);
+    } catch (_) {}
+    renderTimerStatic();
   }
 
   function playSoftChime() {
@@ -1455,8 +1696,8 @@
     const finished = state.running;
     await stopCurrentSession(false, false);
 
-    if (finished.pomoPhase === 'work') {
-      state.pomoPhase = 'break';
+    if (finished.mode === 'pomodoro') {
+      state.pomoPhase = finished.pomoPhase === 'work' ? 'break' : 'work';
     } else {
       state.pomoPhase = 'work';
     }
@@ -1529,6 +1770,7 @@
         });
       } else {
         const prevLastEnd = state.settings.lastSessionEnd;
+        const durationSec = Math.round(durationMs / 1000);
         const sesObj = {
           id: `ses_${active.startTime}`,
           subjectId: active.subjectId,
@@ -1536,7 +1778,9 @@
           endTime: now,
           durationMs,
           mode: active.mode,
-          note: ''
+          note: '',
+          focusDepth: 1.0,
+          effectiveSec: durationSec
         };
         await FocusDB.put('sessions', sesObj);
         if (updateLastEnd) {
@@ -1555,6 +1799,15 @@
   function showSessionToast(ses) {
     if (state.toastTimer) clearTimeout(state.toastTimer);
     $('toast-msg').textContent = `Saved ${fmtShortDur(ses.durationMs)}`;
+    const chipsWrap = $('toast-depth-chips');
+    if (chipsWrap) {
+      const showEff = state.settings.enableEffectiveHours !== false;
+      chipsWrap.classList.toggle('hidden', !showEff);
+      const curDepth = typeof ses.focusDepth === 'number' ? ses.focusDepth : 1.0;
+      chipsWrap.querySelectorAll('[data-toast-depth]').forEach((btn) => {
+        btn.classList.toggle('active', Math.abs(parseFloat(btn.dataset.toastDepth) - curDepth) < 0.01);
+      });
+    }
     $('session-toast').classList.remove('hidden');
     state.toastTimer = setTimeout(() => hideSessionToast(), 7500);
   }
@@ -1574,6 +1827,20 @@
     $('trim-input-min').value = '';
     $('trim-input-note').value = ses.note || '';
     document.querySelectorAll('.trim-chip').forEach((c) => c.classList.remove('active'));
+
+    const showEff = state.settings.enableEffectiveHours !== false;
+    const depthSec = $('trim-depth-section');
+    const outSec = $('trim-output-section');
+    if (depthSec) depthSec.classList.toggle('hidden', !showEff);
+    if (outSec) outSec.classList.toggle('hidden', !showEff);
+    const curDepth = typeof ses.focusDepth === 'number' ? ses.focusDepth : 1.0;
+    state.selectedTrimDepth = curDepth;
+    document.querySelectorAll('#trim-depth-chips .depth-chip').forEach((c) => {
+      c.classList.toggle('active', Math.abs(parseFloat(c.dataset.depth) - curDepth) < 0.01);
+    });
+    const outInput = $('trim-input-output');
+    if (outInput) outInput.value = ses.outputLabel || '';
+
     $('modal-trim').classList.remove('hidden');
   }
 
@@ -5144,6 +5411,19 @@
       chimeBtn.textContent = chimesOn ? 'On' : 'Off';
       chimeBtn.classList.toggle('muted', !chimesOn);
     }
+    const flowOn = state.settings.enableFlowtime !== false;
+    const effOn = state.settings.enableEffectiveHours !== false;
+    const ghostOn = state.settings.enableGhostMode !== false;
+    const flowToggle = $('set-toggle-flowtime');
+    if (flowToggle) flowToggle.setAttribute('aria-checked', String(flowOn));
+    const flowRatioRow = $('set-flowtime-ratio-row');
+    if (flowRatioRow) flowRatioRow.classList.toggle('hidden', !flowOn);
+    const flowDivSel = $('set-flowtime-divisor');
+    if (flowDivSel) flowDivSel.value = String(Number(state.settings.flowtimeDivisor) || 5);
+    const effToggle = $('set-toggle-effective');
+    if (effToggle) effToggle.setAttribute('aria-checked', String(effOn));
+    const ghostToggle = $('set-toggle-ghost');
+    if (ghostToggle) ghostToggle.setAttribute('aria-checked', String(ghostOn));
     refreshDndStatusUi();
     $('set-storage-status').textContent = fmtBackupAge(state.settings.lastBackupAt);
 
@@ -5426,14 +5706,46 @@
       if (state.running) return;
       state.timerMode = 'stopwatch';
       state.pomoPhase = 'work';
+      state.settings.timerMode = 'stopwatch';
+      FocusDB.saveSettings(state.settings).catch(() => {});
       renderTimerStatic();
     });
     $('timer-mode-pomo').addEventListener('click', () => {
       if (state.running) return;
       state.timerMode = 'pomodoro';
       state.pomoPhase = 'work';
+      state.settings.timerMode = 'pomodoro';
+      FocusDB.saveSettings(state.settings).catch(() => {});
       renderTimerStatic();
     });
+    const flowModeBtn = $('timer-mode-flowtime');
+    if (flowModeBtn) {
+      flowModeBtn.addEventListener('click', () => {
+        if (state.running || state.settings.enableFlowtime === false) return;
+        state.timerMode = 'flowtime';
+        state.pomoPhase = 'work';
+        state.settings.timerMode = 'flowtime';
+        FocusDB.saveSettings(state.settings).catch(() => {});
+        renderTimerStatic();
+      });
+    }
+    const takeBreakBtn = $('timer-btn-take-break');
+    if (takeBreakBtn) {
+      takeBreakBtn.addEventListener('click', () => takeFlowtimeBreak());
+    }
+    const ghostPillBtn = $('timer-ghost-pill');
+    if (ghostPillBtn) {
+      ghostPillBtn.addEventListener('click', async () => {
+        if (state.settings.enableGhostMode === false) return;
+        const order = ['off', 'yesterday', 'best'];
+        const cur = state.settings.ghostMode || 'off';
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        state.settings.ghostMode = next;
+        await FocusDB.saveSettings(state.settings);
+        recomputeGhostCache();
+        renderTimerStatic();
+      });
+    }
     $('timer-btn-toggle').addEventListener('click', () => {
       if (state.running) stopCurrentSession(true);
       else startSession(false);
@@ -6496,6 +6808,42 @@
       renderAll();
     });
 
+    const toastDepthWrap = $('toast-depth-chips');
+    if (toastDepthWrap) {
+      toastDepthWrap.addEventListener('click', async (e) => {
+        const chip = e.target.closest('[data-toast-depth]');
+        if (!chip || !state.lastSavedSession) return;
+        const depth = parseFloat(chip.dataset.toastDepth);
+        if (Number.isNaN(depth)) return;
+        const ses = state.sessions.find((s) => s.id === state.lastSavedSession.id);
+        if (!ses) return;
+        const durSec = Math.round((ses.durationMs || 0) / 1000);
+        ses.focusDepth = depth;
+        ses.effectiveSec = Math.round(durSec * depth);
+        await FocusDB.put('sessions', ses);
+        toastDepthWrap.querySelectorAll('[data-toast-depth]').forEach((b) => {
+          b.classList.toggle('active', b === chip);
+        });
+        $('toast-msg').textContent = `Saved ${fmtShortDur(ses.durationMs)} · ${Math.round(depth * 100)}%`;
+        if (state.toastTimer) clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => hideSessionToast(), 5000);
+      });
+    }
+
+    const trimDepthWrap = $('trim-depth-chips');
+    if (trimDepthWrap) {
+      trimDepthWrap.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-depth]');
+        if (!chip) return;
+        const depth = parseFloat(chip.dataset.depth);
+        if (Number.isNaN(depth)) return;
+        state.selectedTrimDepth = depth;
+        trimDepthWrap.querySelectorAll('[data-depth]').forEach((b) => {
+          b.classList.toggle('active', b === chip);
+        });
+      });
+    }
+
     document.querySelectorAll('.trim-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         document.querySelectorAll('.trim-chip').forEach((c) => c.classList.remove('active'));
@@ -6530,6 +6878,19 @@
         ses.endTime = newEnd;
         ses.durationMs = newEnd - ses.startTime;
         ses.note = noteText;
+        const durationSec = Math.round(ses.durationMs / 1000);
+        if (state.settings.enableEffectiveHours !== false) {
+          const depth = typeof state.selectedTrimDepth === 'number' ? state.selectedTrimDepth : 1.0;
+          ses.focusDepth = depth;
+          ses.effectiveSec = Math.round(durationSec * depth);
+          const outInput = $('trim-input-output');
+          const outVal = outInput ? outInput.value.trim() : '';
+          if (outVal) ses.outputLabel = outVal;
+          else delete ses.outputLabel;
+        } else {
+          ses.focusDepth = typeof ses.focusDepth === 'number' ? ses.focusDepth : 1.0;
+          ses.effectiveSec = Math.round(durationSec * ses.focusDepth);
+        }
         await FocusDB.put('sessions', ses);
         state.settings.lastSessionEnd = newEnd;
         await FocusDB.saveSettings(state.settings);
@@ -6665,6 +7026,50 @@
         state.settings.pomoChimes = state.settings.pomoChimes === false;
         await FocusDB.saveSettings(state.settings);
         renderSettings();
+      });
+    }
+    const setFlowToggle = $('set-toggle-flowtime');
+    if (setFlowToggle) {
+      setFlowToggle.addEventListener('click', async () => {
+        const next = state.settings.enableFlowtime === false;
+        state.settings.enableFlowtime = next;
+        if (!next && !state.running && state.timerMode === 'flowtime') {
+          state.timerMode = 'pomodoro';
+          state.settings.timerMode = 'pomodoro';
+        }
+        await FocusDB.saveSettings(state.settings);
+        renderSettings();
+        renderTimerStatic();
+      });
+    }
+    const setFlowDiv = $('set-flowtime-divisor');
+    if (setFlowDiv) {
+      setFlowDiv.addEventListener('change', async (e) => {
+        const v = parseInt(e.target.value, 10);
+        state.settings.flowtimeDivisor = [4, 5, 6].includes(v) ? v : 5;
+        e.target.value = String(state.settings.flowtimeDivisor);
+        await FocusDB.saveSettings(state.settings);
+        renderTimerStatic();
+      });
+    }
+    const setEffToggle = $('set-toggle-effective');
+    if (setEffToggle) {
+      setEffToggle.addEventListener('click', async () => {
+        state.settings.enableEffectiveHours = state.settings.enableEffectiveHours === false;
+        await FocusDB.saveSettings(state.settings);
+        renderSettings();
+        const toastChips = $('toast-depth-chips');
+        if (toastChips) toastChips.classList.toggle('hidden', state.settings.enableEffectiveHours === false);
+      });
+    }
+    const setGhostToggle = $('set-toggle-ghost');
+    if (setGhostToggle) {
+      setGhostToggle.addEventListener('click', async () => {
+        state.settings.enableGhostMode = state.settings.enableGhostMode === false;
+        await FocusDB.saveSettings(state.settings);
+        recomputeGhostCache();
+        renderSettings();
+        renderTimerStatic();
       });
     }
     const setDndBtn = $('set-auto-dnd');

@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=30" />
+  <link rel="stylesheet" href="./styles.css?v=31" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -47,12 +47,15 @@
         <button class="mode-btn active" id="timer-mode-stopwatch">Stopwatch</button>
         <span class="sub-switch-sep">|</span>
         <button class="mode-btn" id="timer-mode-pomo">Pomodoro</button>
+        <span class="sub-switch-sep" id="timer-flowtime-sep">|</span>
+        <button class="mode-btn" id="timer-mode-flowtime">Flowtime</button>
       </div>
     </div>
 
     <section class="timer-stage" id="timer-stage">
       <div class="timer-readout">
         <div class="timer-state-label" id="timer-state-label">Ready</div>
+        <div class="timer-flowtime-earned tabular hidden" id="timer-flowtime-earned">Earned break: 1m</div>
         <div class="timer-digits tabular" id="timer-display">0:00:00</div>
         <div class="timer-sub-metrics">
           <button class="metric-block clickable" id="timer-subject-btn" title="Switch Subject">
@@ -70,6 +73,15 @@
             </div>
           </div>
         </div>
+        <div class="timer-ghost-row" id="timer-ghost-row">
+          <button type="button" class="timer-ghost-pill" id="timer-ghost-pill" title="Cycle Ghost Mode comparison">Ghost: Off</button>
+          <div class="timer-ghost-strip hidden" id="timer-ghost-strip">
+            <div class="timer-ghost-strip-text tabular" id="timer-ghost-strip-text">Ghost · Yesterday 0m · +0m</div>
+            <div class="timer-ghost-track" aria-hidden="true">
+              <div class="timer-ghost-fill" id="timer-ghost-fill"></div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="timer-icon-wrap">
@@ -82,6 +94,8 @@
       <button class="text-action muted" id="timer-btn-awake">Awake: Off</button>
       <button type="button" class="circle-outline-btn" id="timer-btn-toggle" data-timer-state="idle" aria-label="Start timer" aria-pressed="false"><svg class="timer-toggle-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7,4 20,12 7,20"/></svg></button>
       <div class="timer-bottom-right">
+        <button type="button" class="text-action timer-take-break-btn hidden" id="timer-btn-take-break">Take Break</button>
+        <span class="sub-switch-sep hidden" id="timer-break-sep">|</span>
         <button class="text-action muted hidden" id="timer-btn-reset-pomo">Reset</button>
         <span class="sub-switch-sep hidden" id="timer-pomo-sep">|</span>
         <button class="text-action muted" id="timer-btn-sound">Sound: Off</button>
@@ -699,6 +713,51 @@
             </div>
           </div>
 
+          <div class="settings-card-label">FOCUS FEATURES</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Adaptive Flowtime</div>
+                <div class="settings-sub">Count-up focus mode with earned break ratio</div>
+              </div>
+              <button type="button" class="set-toggle" id="set-toggle-flowtime" role="switch" aria-checked="true" aria-label="Toggle Adaptive Flowtime">
+                <span class="set-toggle-thumb"></span>
+              </button>
+            </div>
+
+            <div class="settings-row" id="set-flowtime-ratio-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Flowtime break ratio</div>
+                <div class="settings-sub">Fraction of focus time earned as break</div>
+              </div>
+              <select class="embedded-select" id="set-flowtime-divisor" aria-label="Flowtime break ratio">
+                <option value="4">1/4</option>
+                <option value="5" selected>1/5</option>
+                <option value="6">1/6</option>
+              </select>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Focus Depth (Effective Hours)</div>
+                <div class="settings-sub">Post-stop depth chips &amp; optional output tag</div>
+              </div>
+              <button type="button" class="set-toggle" id="set-toggle-effective" role="switch" aria-checked="true" aria-label="Toggle Focus Depth Effective Hours">
+                <span class="set-toggle-thumb"></span>
+              </button>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">Ghost Mode</div>
+                <div class="settings-sub">Compare today against yesterday or best day</div>
+              </div>
+              <button type="button" class="set-toggle" id="set-toggle-ghost" role="switch" aria-checked="true" aria-label="Toggle Ghost Mode">
+                <span class="set-toggle-thumb"></span>
+              </button>
+            </div>
+          </div>
+
           <div class="settings-card-label">SUBJECTS</div>
           <div class="settings-card">
             <div class="settings-list" id="set-subjects-list"></div>
@@ -764,12 +823,19 @@
 
   <!-- POST-STOP QUICK TRIM / UNDO TOAST -->
   <div class="session-toast hidden" id="session-toast">
-    <span class="toast-msg tabular" id="toast-msg">Saved</span>
-    <div class="toast-actions">
-      <button class="text-action" id="toast-btn-trim">Trim / Note</button>
-      <span class="sub-switch-sep">|</span>
-      <button class="text-action muted" id="toast-btn-undo">Undo</button>
-      <button class="text-action muted" id="toast-btn-close" aria-label="Close">×</button>
+    <div class="toast-main-row">
+      <span class="toast-msg tabular" id="toast-msg">Saved</span>
+      <div class="toast-actions">
+        <button class="text-action" id="toast-btn-trim">Trim / Note</button>
+        <span class="sub-switch-sep">|</span>
+        <button class="text-action muted" id="toast-btn-undo">Undo</button>
+        <button class="text-action muted" id="toast-btn-close" aria-label="Close">×</button>
+      </div>
+    </div>
+    <div class="depth-chips toast-depth-chips hidden" id="toast-depth-chips">
+      <button type="button" class="depth-chip active" data-toast-depth="1">Deep 100%</button>
+      <button type="button" class="depth-chip" data-toast-depth="0.75">Mixed 75%</button>
+      <button type="button" class="depth-chip" data-toast-depth="0.45">Drifted 45%</button>
     </div>
   </div>
 
@@ -979,6 +1045,20 @@
       <label class="field-label">Session note / chapter (optional)</label>
       <input type="text" class="embedded-input" id="trim-input-note" placeholder="e.g. Electrostatics revision" maxlength="80" />
 
+      <div class="trim-effective-section" id="trim-depth-section">
+        <label class="field-label">Focus depth</label>
+        <div class="depth-chips" id="trim-depth-chips">
+          <button type="button" class="depth-chip active" data-depth="1">Deep 100%</button>
+          <button type="button" class="depth-chip" data-depth="0.75">Mixed 75%</button>
+          <button type="button" class="depth-chip" data-depth="0.45">Drifted 45%</button>
+        </div>
+      </div>
+
+      <div class="trim-effective-section" id="trim-output-section">
+        <label class="field-label" for="trim-input-output">Output (optional)</label>
+        <input type="text" class="embedded-input" id="trim-input-output" placeholder="e.g. 25 Qs, 14 pages" maxlength="60" />
+      </div>
+
       <div class="dialog-actions">
         <button class="text-action danger" id="trim-btn-delete">Discard</button>
         <div class="dialog-actions-right">
@@ -1116,6 +1196,6 @@
   <script src="./stats-day.js?v=26"></script>
   <script src="./stats-macro.js?v=26"></script>
   <script src="./stats-extra.js?v=26"></script>
-  <script src="./app.js?v=30"></script>
+  <script src="./app.js?v=31"></script>
 </body>
 </html>
