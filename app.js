@@ -1299,6 +1299,26 @@
     }
   }
 
+  const TIMER_PLAY_ICON = '<svg class="timer-toggle-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7,4 20,12 7,20"/></svg>';
+  const TIMER_PAUSE_ICON = '<svg class="timer-toggle-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="0.5"/><rect x="14" y="4" width="4" height="16" rx="0.5"/></svg>';
+
+  function syncTimerToggleButton() {
+    const btn = $('timer-btn-toggle');
+    if (!btn) return;
+    const isRunning = Boolean(state.running);
+    const nextState = isRunning ? 'running' : 'idle';
+    const nextLabel = isRunning ? 'Pause timer' : 'Start timer';
+    if (btn.dataset.timerState !== nextState || !btn.querySelector('svg')) {
+      btn.dataset.timerState = nextState;
+      btn.innerHTML = isRunning ? TIMER_PAUSE_ICON : TIMER_PLAY_ICON;
+    }
+    btn.classList.toggle('is-running', isRunning);
+    btn.setAttribute('aria-pressed', String(isRunning));
+    if (btn.getAttribute('aria-label') !== nextLabel) {
+      btn.setAttribute('aria-label', nextLabel);
+    }
+  }
+
   function renderTimerStatic() {
     const activeEvs = getActiveEventsSorted();
     let shown = activeEvs.find((e) => e.id === state.dDayEventId) || activeEvs[0] || null;
@@ -1325,7 +1345,7 @@
       $('timer-subject-dot').style.backgroundColor = subj.color;
     }
 
-    $('timer-btn-toggle').innerHTML = state.running ? FocusIcons.UI.pause : FocusIcons.UI.play;
+    syncTimerToggleButton();
     updateAwakeLabels();
     updateSoundLabel();
     updateTimerTick();
@@ -1334,6 +1354,7 @@
   function updateTimerTick() {
     const now = Date.now();
     const { todaySec, subjectSec } = getTodayTotals();
+    syncTimerToggleButton();
 
     const renderTimer = (el, s) => {
       if (window.FocusFonts && FocusFonts.renderTimerText) FocusFonts.renderTimerText(el, s);
@@ -1452,9 +1473,14 @@
       targetMs
     };
     localStorage.setItem(ACTIVE_TIMER_KEY, JSON.stringify(state.running));
+    syncTimerToggleButton();
 
-    syncNativeTimerStart(state.running);
-    if (state.settings.keepAwake) setWakeLock(true);
+    try {
+      syncNativeTimerStart(state.running);
+    } catch (_) {}
+    if (state.settings.keepAwake) {
+      setWakeLock(true).catch(() => {});
+    }
     renderTimerStatic();
   }
 
@@ -1466,7 +1492,10 @@
 
     state.running = null;
     localStorage.removeItem(ACTIVE_TIMER_KEY);
-    syncNativeTimerStop(asPause);
+    syncTimerToggleButton();
+    try {
+      syncNativeTimerStop(asPause);
+    } catch (_) {}
 
     if (durationMs >= 2000) {
       if (active.pomoPhase === 'break') {
@@ -1629,7 +1658,13 @@
     const slot = $('audio-stream-slot');
     const mediaBox = $('music-np-stream-media');
     const show = Boolean(
-      st.stream && st.stream.active && inMusicSurface && slot && mediaBox && !mediaBox.classList.contains('hidden')
+      st.stream
+      && st.stream.active
+      && !st.stream.isDirectStream
+      && inMusicSurface
+      && slot
+      && mediaBox
+      && !mediaBox.classList.contains('hidden')
     );
 
     if (!show) {
@@ -2059,15 +2094,19 @@
 
     if (parsed.source === 'stream' && parsed.streamMeta) {
       const sm = parsed.streamMeta;
+      const isDirect = Boolean(sm.isDirectStream || (!sm.videoId && !sm.playlistId && !sm.channelId && FocusAudio.isDirectAudioUrl && FocusAudio.isDirectAudioUrl(sm.url)));
       state.activeStream = {
-        label: sm.title || 'YouTube Stream',
-        videoId: sm.videoId || null,
-        playlistId: sm.playlistId || null,
-        channelId: sm.channelId || null,
+        label: sm.title || (isDirect ? 'Live Radio' : 'YouTube Stream'),
+        title: sm.title || (isDirect ? 'Live Radio' : 'YouTube Stream'),
+        uploader: sm.uploader || (isDirect ? 'Internet Radio' : ''),
+        videoId: isDirect ? null : (sm.videoId || null),
+        playlistId: isDirect ? null : (sm.playlistId || null),
+        channelId: isDirect ? null : (sm.channelId || null),
         url: sm.url || '',
-        isLive: Boolean(sm.isLive)
+        isLive: Boolean(sm.isLive),
+        isDirectStream: isDirect
       };
-      if (sm.videoId && FocusDB.getStreamChapters && !state.streamChaptersMap[sm.videoId]) {
+      if (!isDirect && sm.videoId && FocusDB.getStreamChapters && !state.streamChaptersMap[sm.videoId]) {
         const rec = await FocusDB.getStreamChapters(sm.videoId).catch(() => null);
         if (rec && Array.isArray(rec.chapters)) state.streamChaptersMap[sm.videoId] = rec.chapters;
       }
@@ -2960,13 +2999,21 @@
   async function startStreamFromItem(item) {
     if (!window.FocusAudio || !item) return;
     state.streamError = '';
+    const url = item.url || (item.videoId ? `https://www.youtube.com/watch?v=${item.videoId}` : '');
+    const isDirect = Boolean(
+      item.isDirectStream
+      || (!item.videoId && !item.playlistId && !item.channelId && url && FocusAudio.isDirectAudioUrl && FocusAudio.isDirectAudioUrl(url))
+    );
     const info = {
-      label: item.title || item.name || item.label || 'YouTube Stream',
-      videoId: item.videoId || null,
-      playlistId: item.playlistId || null,
-      channelId: item.channelId || null,
-      url: item.url || (item.videoId ? `https://www.youtube.com/watch?v=${item.videoId}` : ''),
-      isLive: Boolean(item.isLive)
+      label: item.title || item.name || item.label || (isDirect ? 'Live Radio' : 'YouTube Stream'),
+      title: item.title || item.name || item.label || (isDirect ? 'Live Radio' : 'YouTube Stream'),
+      uploader: item.uploader || (isDirect ? 'Internet Radio' : ''),
+      videoId: isDirect ? null : (item.videoId || null),
+      playlistId: isDirect ? null : (item.playlistId || null),
+      channelId: isDirect ? null : (item.channelId || null),
+      url,
+      isLive: isDirect ? (item.isLive !== false) : Boolean(item.isLive),
+      isDirectStream: isDirect
     };
     state.activeStream = info;
     if (info.url) {
@@ -2976,7 +3023,7 @@
       rememberSavedStream(info);
       await FocusDB.saveSettings(state.settings);
     }
-    if (info.videoId && FocusDB.getStreamChapters && !state.streamChaptersMap[info.videoId]) {
+    if (!isDirect && info.videoId && FocusDB.getStreamChapters && !state.streamChaptersMap[info.videoId]) {
       const rec = await FocusDB.getStreamChapters(info.videoId).catch(() => null);
       if (rec && Array.isArray(rec.chapters)) state.streamChaptersMap[info.videoId] = rec.chapters;
     }
@@ -3425,34 +3472,62 @@
         channelId: p.channelId || null,
         title: p.name,
         sub: p.sub || 'YouTube',
+        uploader: p.uploader || 'YouTube',
         url: p.url || (p.videoId ? `https://www.youtube.com/watch?v=${p.videoId}` : ''),
-        isLive: Boolean(p.isLive)
+        isLive: Boolean(p.isLive),
+        isDirectStream: false
       }));
 
-    (state.settings.savedStreams || []).forEach((s) => addUnique({
-      id: s.id || `ss_${s.videoId || Date.now()}`,
-      kind: 'saved',
-      videoId: s.videoId || null,
-      playlistId: s.playlistId || null,
-      channelId: s.channelId || null,
-      title: s.title || s.name || 'YouTube Stream',
-      sub: s.sub || (s.isLive ? 'Live stream · YouTube' : 'Saved stream · YouTube'),
-      url: s.url || (s.videoId ? `https://www.youtube.com/watch?v=${s.videoId}` : ''),
-      isLive: Boolean(s.isLive)
-    }));
+    (FocusAudio.RADIO_STATIONS || [])
+      .filter((r) => !dismissed.has(r.id))
+      .forEach((r) => addUnique({
+        id: r.id,
+        kind: 'radio',
+        videoId: null,
+        playlistId: null,
+        channelId: null,
+        title: r.name,
+        sub: r.sub || 'Live Radio',
+        uploader: r.uploader || 'Live Radio',
+        url: r.url,
+        isLive: true,
+        isDirectStream: true
+      }));
+
+    (state.settings.savedStreams || []).forEach((s) => {
+      const isDirect = Boolean(s.isDirectStream || (!s.videoId && !s.playlistId && !s.channelId && FocusAudio.isDirectAudioUrl && FocusAudio.isDirectAudioUrl(s.url)));
+      addUnique({
+        id: s.id || `ss_${s.videoId || Date.now()}`,
+        kind: 'saved',
+        videoId: s.videoId || null,
+        playlistId: s.playlistId || null,
+        channelId: s.channelId || null,
+        title: s.title || s.name || (isDirect ? 'Direct Audio Stream' : 'YouTube Stream'),
+        sub: s.sub || (isDirect ? (s.isLive ? 'Live radio · Direct stream' : 'Saved direct audio') : (s.isLive ? 'Live stream · YouTube' : 'Saved stream · YouTube')),
+        uploader: s.uploader || (isDirect ? 'Direct Radio' : 'YouTube'),
+        url: s.url || (s.videoId ? `https://www.youtube.com/watch?v=${s.videoId}` : ''),
+        isLive: Boolean(s.isLive),
+        isDirectStream: isDirect
+      });
+    });
 
     (state.settings.streamPlaylists || []).forEach((pl) => {
-      (pl.items || []).forEach((it) => addUnique({
-        id: it.id,
-        kind: 'playlist-item',
-        videoId: it.videoId || null,
-        playlistId: it.playlistId || null,
-        channelId: it.channelId || null,
-        title: it.title || 'YouTube Stream',
-        sub: it.isLive ? 'Live stream · YouTube' : 'Saved mix · YouTube',
-        url: it.url || (it.videoId ? `https://www.youtube.com/watch?v=${it.videoId}` : ''),
-        isLive: Boolean(it.isLive)
-      }));
+      (pl.items || []).forEach((it) => {
+        const isDirect = Boolean(it.isDirectStream || (!it.videoId && !it.playlistId && !it.channelId && FocusAudio.isDirectAudioUrl && FocusAudio.isDirectAudioUrl(it.url)));
+        addUnique({
+          id: it.id,
+          kind: 'playlist-item',
+          videoId: it.videoId || null,
+          playlistId: it.playlistId || null,
+          channelId: it.channelId || null,
+          title: it.title || (isDirect ? 'Direct Audio Stream' : 'YouTube Stream'),
+          sub: it.sub || (isDirect ? (it.isLive ? 'Live radio · Direct stream' : 'Saved direct audio') : (it.isLive ? 'Live stream · YouTube' : 'Saved mix · YouTube')),
+          uploader: it.uploader || (isDirect ? 'Direct Radio' : 'YouTube'),
+          url: it.url || (it.videoId ? `https://www.youtube.com/watch?v=${it.videoId}` : ''),
+          isLive: Boolean(it.isLive),
+          isDirectStream: isDirect
+        });
+      });
     });
 
     return out;
@@ -3463,13 +3538,18 @@
     const isPreset = (FocusAudio.STREAM_PRESETS || []).some(
       (p) => (info.videoId && p.videoId === info.videoId) || (info.url && p.url === info.url)
     );
-    if (isPreset) return;
+    const isRadio = (FocusAudio.RADIO_STATIONS || []).some(
+      (r) => info.url && r.url === info.url
+    );
+    if (isPreset || isRadio) return;
     if (!Array.isArray(state.settings.savedStreams)) state.settings.savedStreams = [];
     const existing = state.settings.savedStreams.find(
       (s) => (info.videoId && s.videoId === info.videoId) || (info.url && s.url === info.url)
     );
+    const isDirect = Boolean(info.isDirectStream || (!info.videoId && !info.playlistId && !info.channelId && FocusAudio.isDirectAudioUrl && FocusAudio.isDirectAudioUrl(info.url)));
     if (existing) {
-      if (info.title && existing.title === 'YouTube Stream') existing.title = info.title;
+      if (info.title && (existing.title === 'YouTube Stream' || existing.title === 'Direct Audio Stream')) existing.title = info.title;
+      if (isDirect) existing.isDirectStream = true;
       return;
     }
     state.settings.savedStreams.push({
@@ -3477,10 +3557,14 @@
       videoId: info.videoId || null,
       playlistId: info.playlistId || null,
       channelId: info.channelId || null,
-      title: info.title || info.label || 'YouTube Stream',
-      sub: info.uploader ? `${info.uploader} · YouTube` : (info.isLive ? 'Live stream · YouTube' : 'Saved stream · YouTube'),
+      title: info.title || info.label || (isDirect ? 'Direct Audio Stream' : 'YouTube Stream'),
+      sub: isDirect
+        ? (info.uploader ? `${info.uploader} · Direct Radio` : (info.isLive ? 'Live radio · Direct stream' : 'Direct audio stream'))
+        : (info.uploader ? `${info.uploader} · YouTube` : (info.isLive ? 'Live stream · YouTube' : 'Saved stream · YouTube')),
+      uploader: info.uploader || (isDirect ? 'Direct Radio' : 'YouTube'),
       url: info.url || (info.videoId ? `https://www.youtube.com/watch?v=${info.videoId}` : ''),
-      isLive: Boolean(info.isLive)
+      isLive: Boolean(info.isLive),
+      isDirectStream: isDirect
     });
     FocusDB.saveSettings(state.settings).catch(() => {});
   }
@@ -3600,13 +3684,26 @@
     }
   }
 
+  function isBotCheckError(errText, streamState) {
+    if (streamState && streamState.errorCode === 'BOT_CHECK') return true;
+    return /\bbot\b|sign[- ]?in|confirm you'?re not a bot|verify you are not a bot/i.test(String(errText || ''));
+  }
+
   function renderStreamPanel() {
     const st = FocusAudio.getState();
     const errorBox = $('audio-stream-error-box');
     const errorEl = $('audio-stream-error');
+    const signInFixBtn = $('audio-stream-signin-fix');
     const errText = state.streamError || (st.stream && st.stream.error) || '';
+    const isBotCheck = Boolean(errText && isNativeStreamMode() && isBotCheckError(errText, st.stream));
     if (errorEl) errorEl.textContent = errText;
-    if (errorBox) errorBox.classList.toggle('hidden', !errText);
+    if (errorBox) {
+      errorBox.classList.toggle('hidden', !errText);
+      errorBox.classList.toggle('is-bot-check', isBotCheck);
+    }
+    if (signInFixBtn) {
+      signInFixBtn.classList.toggle('hidden', !isBotCheck);
+    }
 
     const urlInput = $('audio-stream-url');
     if (urlInput && document.activeElement !== urlInput && !urlInput.value && state.settings.lastStreamUrl) {
@@ -3619,16 +3716,22 @@
     if (restoreBtn) restoreBtn.classList.toggle('hidden', dismissed.size === 0);
 
     const allStreams = getUnifiedStreams();
+    const radioStreams = allStreams.filter((x) => x.kind === 'radio');
     const pls = state.settings.streamPlaylists || [];
-    if (state.activeStreamPlaylistId !== 'all' && !pls.find((p) => p.id === state.activeStreamPlaylistId)) {
+    if (
+      state.activeStreamPlaylistId !== 'all'
+      && state.activeStreamPlaylistId !== 'radio'
+      && !pls.find((p) => p.id === state.activeStreamPlaylistId)
+    ) {
       state.activeStreamPlaylistId = 'all';
     }
 
-    // Filter pill row: All (N) + custom stream playlists
+    // Filter pill row: All (N) + Radio (8) + custom stream playlists
     const plTabsEl = $('stream-playlist-tabs');
     if (plTabsEl) {
       const pills = [
         `<button type="button" class="playlist-tab-btn ${state.activeStreamPlaylistId === 'all' ? 'active' : ''}" data-select-stream-pl="all">All (${allStreams.length})</button>`,
+        `<button type="button" class="playlist-tab-btn ${state.activeStreamPlaylistId === 'radio' ? 'active' : ''}" data-select-stream-pl="radio">Radio (${radioStreams.length})</button>`,
         ...pls.map((pl) =>
           `<button type="button" class="playlist-tab-btn ${state.activeStreamPlaylistId === pl.id ? 'active' : ''}" data-select-stream-pl="${escapeHtml(pl.id)}">${escapeHtml(pl.name)} (${(pl.items || []).length})</button>`
         )
@@ -3649,6 +3752,11 @@
       if (streamTools) streamTools.innerHTML = renderScopeToolsHtml('stream', false);
       if (streamPlTools) streamPlTools.innerHTML = '';
       shownStreams = sortStreamsForScope(allStreams, 'stream');
+    } else if (state.activeStreamPlaylistId === 'radio') {
+      if (plManage) plManage.classList.add('hidden');
+      if (streamTools) streamTools.innerHTML = renderScopeToolsHtml('stream', false);
+      if (streamPlTools) streamPlTools.innerHTML = '';
+      shownStreams = sortStreamsForScope(radioStreams, 'stream');
     } else {
       const curPl = pls.find((x) => x.id === state.activeStreamPlaylistId);
       isPlaylistView = Boolean(curPl);
@@ -3660,19 +3768,24 @@
         if (streamPlTools) streamPlTools.innerHTML = renderScopeToolsHtml(scopeKey, false);
         const addCur = $('stream-pl-add-current');
         if (addCur) addCur.classList.toggle('hidden', !activeStream);
-        const mapped = (curPl.items || []).map((it) => ({
-          id: it.id,
-          kind: 'playlist-item',
-          videoId: it.videoId || null,
-          playlistId: it.playlistId || null,
-          channelId: it.channelId || null,
-          title: it.title || 'YouTube Stream',
-          sub: it.isLive ? 'Live stream · YouTube' : `${it.videoId || 'Saved stream'} · YouTube`,
-          url: it.url || (it.videoId ? `https://www.youtube.com/watch?v=${it.videoId}` : ''),
-          isLive: Boolean(it.isLive),
-          durationSec: Number(it.durationSec) || 0,
-          addedAt: Number(it.addedAt) || 0
-        }));
+        const mapped = (curPl.items || []).map((it) => {
+          const isDirect = Boolean(it.isDirectStream || (!it.videoId && !it.playlistId && !it.channelId && FocusAudio.isDirectAudioUrl && FocusAudio.isDirectAudioUrl(it.url)));
+          return {
+            id: it.id,
+            kind: 'playlist-item',
+            videoId: it.videoId || null,
+            playlistId: it.playlistId || null,
+            channelId: it.channelId || null,
+            title: it.title || (isDirect ? 'Direct Audio Stream' : 'YouTube Stream'),
+            sub: it.sub || (isDirect ? (it.isLive ? 'Live radio · Direct stream' : 'Direct audio stream') : (it.isLive ? 'Live stream · YouTube' : `${it.videoId || 'Saved stream'} · YouTube`)),
+            uploader: it.uploader || (isDirect ? 'Direct Radio' : 'YouTube'),
+            url: it.url || (it.videoId ? `https://www.youtube.com/watch?v=${it.videoId}` : ''),
+            isLive: Boolean(it.isLive),
+            isDirectStream: isDirect,
+            durationSec: Number(it.durationSec) || 0,
+            addedAt: Number(it.addedAt) || 0
+          };
+        });
         shownStreams = sortStreamsForScope(mapped, scopeKey);
       }
     }
@@ -3683,16 +3796,19 @@
       if (shownStreams.length === 0) {
         listEl.innerHTML = isPlaylistView
           ? `<div class="empty-state" style="padding:28px 10px">No streams in this playlist yet.<br/>Play a stream and tap <strong>+ Current</strong>.</div>`
-          : `<div class="empty-state" style="padding:28px 10px">No streams listed. Paste a YouTube URL above or tap <strong>Restore defaults</strong>.</div>`;
+          : `<div class="empty-state" style="padding:28px 10px">No streams listed. Paste a YouTube or radio URL above or tap <strong>Restore defaults</strong>.</div>`;
       } else {
         listEl.innerHTML = shownStreams.map((item, idx) => {
+          const isDirect = Boolean(item.isDirectStream);
           const isActive = Boolean(activeStream && ((item.videoId && activeStream.videoId === item.videoId) || (item.url && activeStream.url === item.url)));
-          const chCount = item.videoId ? getEffectiveStreamChapters(item.videoId).length : 0;
-          const thumbUrl = item.videoId ? `https://i.ytimg.com/vi/${item.videoId}/mqdefault.jpg` : '';
+          const chCount = (!isDirect && item.videoId) ? getEffectiveStreamChapters(item.videoId).length : 0;
+          const thumbUrl = (!isDirect && item.videoId) ? `https://i.ytimg.com/vi/${item.videoId}/mqdefault.jpg` : '';
           const thumbHtml = thumbUrl
             ? `<img class="stream-thumb-mini" src="${escapeHtml(thumbUrl)}" alt="" loading="lazy" decoding="async" onerror="this.classList.add('hidden');if(this.nextElementSibling)this.nextElementSibling.classList.remove('hidden')" /><div class="audio-track-plate-mini stream-fallback-mini hidden" aria-hidden="true">${window.FocusIcons?.UI?.radio || ''}</div>`
             : `<div class="audio-track-plate-mini stream-fallback-mini" aria-hidden="true">${window.FocusIcons?.UI?.radio || ''}</div>`;
-          const badgeHtml = chCount > 0 ? `<span class="audio-layer-badge tabular">${chCount} CH</span>` : '';
+          const badgeHtml = isDirect
+            ? `<span class="stream-radio-badge">${item.isLive !== false ? 'LIVE RADIO' : 'AUDIO'}</span>`
+            : (chCount > 0 ? `<span class="audio-layer-badge tabular">${chCount} CH</span>` : '');
           const dragHandle = isReordering
             ? `<button type="button" class="reorder-handle" data-drag-handle="${escapeHtml(item.id)}" aria-label="Drag to reorder ${escapeHtml(item.title)}">⋮⋮</button>`
             : '';
@@ -3701,7 +3817,7 @@
                  <button type="button" class="reorder-step-btn" data-move-scope="${escapeHtml(scopeKey)}" data-move-id="${escapeHtml(item.id)}" data-move-delta="-1" ${idx === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
                  <button type="button" class="reorder-step-btn" data-move-scope="${escapeHtml(scopeKey)}" data-move-id="${escapeHtml(item.id)}" data-move-delta="1" ${idx === shownStreams.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
                </div>`
-            : `${item.videoId ? `<button type="button" class="obs-btn obs-btn-xs row-ch-btn" data-edit-chapters="${escapeHtml(item.videoId)}" data-ch-title="${escapeHtml(item.title)}" title="Chapters">Ch</button>` : ''}
+            : `${(!isDirect && item.videoId) ? `<button type="button" class="obs-btn obs-btn-xs row-ch-btn" data-edit-chapters="${escapeHtml(item.videoId)}" data-ch-title="${escapeHtml(item.title)}" title="Chapters">Ch</button>` : ''}
                ${item.url ? `<a class="obs-btn obs-btn-xs row-open-btn" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : ''}
                <button type="button" class="obs-icon-btn" data-remove-stream-id="${escapeHtml(item.id)}" data-remove-stream-kind="${escapeHtml(isPlaylistView ? 'playlist-item' : item.kind)}" data-remove-stream-vid="${escapeHtml(item.videoId || '')}" aria-label="Remove stream">×</button>`;
           return `
@@ -3947,26 +4063,35 @@
     };
     hideAllArt();
 
+    const npBadgeEl = $('music-np-genre');
+    if (npBadgeEl) npBadgeEl.classList.remove('is-live-radio');
+
     if (activeStream) {
-      badgeLabel = activeStream.nativeEngine ? 'NATIVE AUDIO · AD-FREE' : 'YOUTUBE STREAM';
-      npTitleText = activeStream.title || 'YouTube Stream';
-      const streamChapters = getEffectiveStreamChapters(activeStream.videoId);
+      const isDirect = Boolean(activeStream.isDirectStream);
+      badgeLabel = isDirect ? 'LIVE RADIO' : (activeStream.nativeEngine ? 'NATIVE AUDIO · AD-FREE' : 'YOUTUBE STREAM');
+      if (npBadgeEl && isDirect) npBadgeEl.classList.add('is-live-radio');
+      npTitleText = activeStream.title || (isDirect ? 'Live Radio' : 'YouTube Stream');
+      const streamChapters = isDirect ? [] : getEffectiveStreamChapters(activeStream.videoId);
       const curChIdx = streamChapters.length > 0 ? getActiveChapterIndex(streamChapters, activeStream.currentTime || 0) : -1;
       if (activeStream.loading) {
-        npSubText = activeStream.nativeEngine ? 'Extracting ad-free audio stream...' : 'Connecting to YouTube player...';
+        npSubText = isDirect
+          ? 'Connecting to live radio stream...'
+          : (activeStream.nativeEngine ? 'Extracting ad-free audio stream...' : 'Connecting to YouTube player...');
       } else if (curChIdx >= 0 && streamChapters[curChIdx]) {
         npSubText = `${activeStream.uploader || 'YouTube'} · ${streamChapters[curChIdx].title}`;
+      } else if (isDirect) {
+        npSubText = `${activeStream.uploader || 'Internet Radio'} · ${activeStream.isLive ? 'Live Radio' : 'Direct Audio'}`;
       } else {
         npSubText = `${activeStream.uploader || 'YouTube'} · ${activeStream.isLive ? 'Live' : 'Audio Stream'}`;
       }
 
       if (artStage) artStage.dataset.mode = 'stream';
       if (npStreamMedia) npStreamMedia.classList.remove('hidden');
-      if (slotEl) slotEl.classList.toggle('hidden', nativeMode);
-      if (ytUiBtn) ytUiBtn.classList.toggle('hidden', nativeMode);
+      if (slotEl) slotEl.classList.toggle('hidden', nativeMode || isDirect);
+      if (ytUiBtn) ytUiBtn.classList.toggle('hidden', nativeMode || isDirect);
       if (npStreamLive) npStreamLive.classList.toggle('hidden', !activeStream.isLive);
 
-      const thumbUrl = getStreamThumbUrl(activeStream.videoId, activeStream.thumbnailUrl);
+      const thumbUrl = isDirect ? '' : getStreamThumbUrl(activeStream.videoId, activeStream.thumbnailUrl);
       if (npStreamThumb && npStreamThumbFallback) {
         if (thumbUrl) {
           if (npStreamThumb.getAttribute('src') !== thumbUrl) {
@@ -3986,7 +4111,7 @@
           setAmbientGlowColor('#7D95B2', 0.06);
         }
       }
-      renderEmbeddedChapters(activeStream);
+      renderEmbeddedChapters(isDirect ? null : activeStream);
     } else if (primaryTrk && primaryTrk.local) {
       badgeLabel = 'LOCAL';
       npTitleText = primaryTrk.name;
@@ -4116,8 +4241,8 @@
     const mixStreamMute = $('mix-stream-mute');
     if (activeStream) {
       mixMusicRow.classList.remove('hidden');
-      $('mix-music-kind').textContent = 'Stream';
-      $('mix-music-name').textContent = activeStream.loading ? 'Loading...' : (activeStream.title || 'YouTube Stream');
+      $('mix-music-kind').textContent = activeStream.isDirectStream ? 'Radio' : 'Stream';
+      $('mix-music-name').textContent = activeStream.loading ? 'Loading...' : (activeStream.title || (activeStream.isDirectStream ? 'Live Radio' : 'YouTube Stream'));
       const sVol = Math.round(activeStream.muted ? 0 : (activeStream.volume ?? 75));
       const mSlider = $('audio-music-vol');
       mSlider.value = sVol;
@@ -4583,6 +4708,44 @@
     el.style.setProperty('--slider-pct', `${Math.max(0, Math.min(100, pct)).toFixed(2)}%`);
   }
 
+  function getNativeStreamPlugin() {
+    if (
+      window.Capacitor
+      && typeof window.Capacitor.isNativePlatform === 'function'
+      && window.Capacitor.isNativePlatform()
+      && window.Capacitor.Plugins
+      && window.Capacitor.Plugins.NativeStream
+    ) {
+      return window.Capacitor.Plugins.NativeStream;
+    }
+    return null;
+  }
+
+  async function refreshYouTubeAuthUi() {
+    const section = $('set-yt-auth-section');
+    const statusEl = $('set-yt-auth-status');
+    const signInBtn = $('btn-yt-signin');
+    const signOutBtn = $('btn-yt-signout');
+    if (!section) return;
+
+    const plugin = getNativeStreamPlugin();
+    if (!plugin || typeof plugin.getYouTubeAuthStatus !== 'function') {
+      section.classList.add('hidden');
+      return;
+    }
+
+    section.classList.remove('hidden');
+    let signedIn = false;
+    try {
+      const res = await plugin.getYouTubeAuthStatus();
+      signedIn = Boolean(res && res.signedIn);
+    } catch (_) {}
+
+    if (statusEl) statusEl.textContent = signedIn ? 'Signed in' : 'Not signed in';
+    if (signInBtn) signInBtn.classList.toggle('hidden', signedIn);
+    if (signOutBtn) signOutBtn.classList.toggle('hidden', !signedIn);
+  }
+
   function openSettingsPage(pageId) {
     const valid = pageId && Object.prototype.hasOwnProperty.call(SETTINGS_PAGE_TITLES, pageId);
     state.activeSettingsPage = valid ? pageId : null;
@@ -4616,6 +4779,7 @@
           renderAboutCounts();
         } else if (pageId === 'timer') {
           refreshDndStatusUi();
+          refreshYouTubeAuthUi();
         }
       }
     } else {
@@ -4974,6 +5138,7 @@
       chimeBtn.classList.toggle('muted', !chimesOn);
     }
     refreshDndStatusUi();
+    refreshYouTubeAuthUi();
     $('set-storage-status').textContent = fmtBackupAge(state.settings.lastBackupAt);
 
     $('set-subjects-list').innerHTML = state.subjects.map((s) => `
@@ -5739,7 +5904,7 @@
       if (!window.FocusAudio) return;
       const parsed = FocusAudio.parseStreamUrl(rawUrl);
       if (!parsed) {
-        state.streamError = 'Enter a valid YouTube or YouTube Music URL.';
+        state.streamError = 'Enter a valid YouTube or direct radio/audio URL.';
         renderStreamPanel();
         return;
       }
@@ -5763,7 +5928,7 @@
           ? { ...state.activeStream, forceReload: true }
           : (parsed ? { ...parsed, forceReload: true } : null);
         if (!target) {
-          state.streamError = 'Enter a valid YouTube or YouTube Music URL.';
+          state.streamError = 'Enter a valid YouTube or direct radio/audio URL.';
           renderStreamPanel();
           return;
         }
@@ -5771,6 +5936,39 @@
         updateSoundLabel();
         renderMusicView();
         syncYtHostPosition();
+      });
+    }
+    const streamSignInFixBtn = $('audio-stream-signin-fix');
+    if (streamSignInFixBtn) {
+      streamSignInFixBtn.addEventListener('click', async () => {
+        const plugin = getNativeStreamPlugin();
+        if (!plugin || typeof plugin.loginYouTube !== 'function' || !window.FocusAudio) return;
+        const prevText = streamSignInFixBtn.textContent;
+        streamSignInFixBtn.disabled = true;
+        streamSignInFixBtn.textContent = 'Signing in...';
+        try {
+          const res = await plugin.loginYouTube();
+          await refreshYouTubeAuthUi();
+          if (res && res.signedIn) {
+            state.streamError = '';
+            const rawUrl = ($('audio-stream-url') && $('audio-stream-url').value) || (state.activeStream && state.activeStream.url) || '';
+            const parsed = FocusAudio.parseStreamUrl(rawUrl);
+            const target = state.activeStream && state.activeStream.url
+              ? { ...state.activeStream, forceReload: true }
+              : (parsed ? { ...parsed, forceReload: true } : null);
+            if (target) {
+              await FocusAudio.loadStream(target);
+            }
+            updateSoundLabel();
+            renderMusicView();
+            syncYtHostPosition();
+          }
+        } catch (_) {
+          // Leave existing error banner intact so user can retry manually
+        } finally {
+          streamSignInFixBtn.disabled = false;
+          streamSignInFixBtn.textContent = prevText;
+        }
       });
     }
 
@@ -5956,7 +6154,7 @@
         const playBtn = e.target.closest('[data-play-stream-key]');
         if (!playBtn || !window.FocusAudio) return;
         const key = playBtn.dataset.playStreamKey;
-        const list = state.activeStreamPlaylistId === 'all'
+        const list = (state.activeStreamPlaylistId === 'all' || state.activeStreamPlaylistId === 'radio')
           ? getUnifiedStreams()
           : ((getActiveStreamPlaylist()?.items) || []);
         const found = list.find((it) => it.id === key);
@@ -5998,14 +6196,18 @@
       if (!Array.isArray(pl.items)) pl.items = [];
       const exists = pl.items.some((it) => (st.stream.videoId && it.videoId === st.stream.videoId) || (st.stream.url && it.url === st.stream.url));
       if (!exists) {
+        const isDirect = Boolean(st.stream.isDirectStream);
         pl.items.push({
           id: `si_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          videoId: st.stream.videoId || null,
-          playlistId: st.stream.playlistId || null,
-          channelId: st.stream.channelId || null,
-          title: st.stream.title || 'YouTube Stream',
+          videoId: isDirect ? null : (st.stream.videoId || null),
+          playlistId: isDirect ? null : (st.stream.playlistId || null),
+          channelId: isDirect ? null : (st.stream.channelId || null),
+          title: st.stream.title || (isDirect ? 'Live Radio' : 'YouTube Stream'),
+          uploader: st.stream.uploader || (isDirect ? 'Internet Radio' : 'YouTube'),
+          sub: isDirect ? `${st.stream.uploader || 'Internet Radio'} · Live Radio` : (st.stream.isLive ? 'Live stream · YouTube' : 'Saved mix · YouTube'),
           url: st.stream.url || '',
-          isLive: Boolean(st.stream.isLive)
+          isLive: Boolean(st.stream.isLive),
+          isDirectStream: isDirect
         });
         await FocusDB.saveSettings(state.settings);
       }
@@ -6507,6 +6709,42 @@
         const fn = getFocusNative();
         if (fn && typeof fn.openDndSettings === 'function') {
           fn.openDndSettings().catch(() => {});
+        }
+      });
+    }
+
+    const ytSignInBtn = $('btn-yt-signin');
+    if (ytSignInBtn) {
+      ytSignInBtn.addEventListener('click', async () => {
+        const plugin = getNativeStreamPlugin();
+        if (!plugin || typeof plugin.loginYouTube !== 'function') return;
+        const prev = ytSignInBtn.textContent;
+        ytSignInBtn.disabled = true;
+        ytSignInBtn.textContent = 'Signing in...';
+        try {
+          await plugin.loginYouTube();
+          await refreshYouTubeAuthUi();
+        } catch (_) {
+          // Keep current state intact
+        } finally {
+          ytSignInBtn.disabled = false;
+          ytSignInBtn.textContent = prev;
+        }
+      });
+    }
+    const ytSignOutBtn = $('btn-yt-signout');
+    if (ytSignOutBtn) {
+      ytSignOutBtn.addEventListener('click', async () => {
+        const plugin = getNativeStreamPlugin();
+        if (!plugin || typeof plugin.logoutYouTube !== 'function') return;
+        ytSignOutBtn.disabled = true;
+        try {
+          await plugin.logoutYouTube();
+          await refreshYouTubeAuthUi();
+        } catch (_) {
+          // Keep current state intact
+        } finally {
+          ytSignOutBtn.disabled = false;
         }
       });
     }

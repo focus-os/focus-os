@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=25" />
+  <link rel="stylesheet" href="./styles.css?v=27" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -80,7 +80,7 @@
 
     <div class="timer-bottom-bar">
       <button class="text-action muted" id="timer-btn-awake">Awake: Off</button>
-      <button class="circle-outline-btn" id="timer-btn-toggle" aria-label="Start or Pause"></button>
+      <button type="button" class="circle-outline-btn" id="timer-btn-toggle" data-timer-state="idle" aria-label="Start timer" aria-pressed="false"><svg class="timer-toggle-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7,4 20,12 7,20"/></svg></button>
       <div class="timer-bottom-right">
         <button class="text-action muted hidden" id="timer-btn-reset-pomo">Reset</button>
         <span class="sub-switch-sep hidden" id="timer-pomo-sep">|</span>
@@ -342,16 +342,19 @@
           <div class="audio-stream-input-row">
             <div class="music-search-box stream-url-box">
               <span class="music-input-icon" id="stream-url-icon" aria-hidden="true"></span>
-              <input type="url" class="music-search-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube URL..." autocomplete="off" spellcheck="false" />
+              <input type="url" class="music-search-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube or radio URL..." autocomplete="off" spellcheck="false" />
             </div>
             <button type="button" class="obs-btn stream-load-btn" id="audio-stream-load">Load</button>
           </div>
           <div class="audio-stream-error-box hidden" id="audio-stream-error-box">
             <div class="audio-stream-error-text" id="audio-stream-error"></div>
-            <button type="button" class="obs-btn obs-btn-xs" id="audio-stream-retry">Retry</button>
+            <div class="audio-stream-error-actions">
+              <button type="button" class="obs-btn obs-btn-xs hidden" id="audio-stream-signin-fix">Sign in to Fix</button>
+              <button type="button" class="obs-btn obs-btn-xs" id="audio-stream-retry">Retry</button>
+            </div>
           </div>
 
-          <!-- Single-row playlist filter pills (All (N) + custom playlists + right-aligned + Playlist) -->
+          <!-- Single-row playlist filter pills (All (N) + Radio (8) + custom playlists + right-aligned + Playlist) -->
           <div class="stream-filter-row">
             <div class="playlist-tabs-bar music-pill-bar" id="stream-playlist-tabs"></div>
             <button type="button" class="obs-btn obs-btn-xs stream-pl-add-btn" id="stream-pl-add-btn">+ Playlist</button>
@@ -711,6 +714,22 @@
               <button type="button" class="set-obs-btn" id="btn-edit-tags-settings">Edit</button>
             </div>
           </div>
+
+          <div class="hidden" id="set-yt-auth-section">
+            <div class="settings-card-label">YOUTUBE ACCOUNT (OPTIONAL)</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-info">
+                  <div class="settings-key">YouTube Account · <span id="set-yt-auth-status">Not signed in</span></div>
+                  <div class="settings-sub">Helps bypass YouTube bot checks without a VPN.</div>
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="set-obs-btn" id="btn-yt-signin">Sign in</button>
+                  <button type="button" class="set-obs-btn set-obs-btn-danger hidden" id="btn-yt-signout">Sign out</button>
+                </div>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- SUB-PAGE 4: DATA & BACKUP -->
@@ -748,7 +767,7 @@
           <div class="settings-card">
             <div class="settings-row">
               <div class="settings-row-info">
-                <div class="settings-key" id="set-app-version">App cache (v24)</div>
+                <div class="settings-key" id="set-app-version">App cache (v27)</div>
                 <div class="settings-sub" id="set-app-version-sub">Reload latest files without touching your study data</div>
               </div>
               <button type="button" class="set-obs-btn" id="btn-force-refresh">Force Refresh</button>
@@ -1109,10 +1128,10 @@
   <script src="./db.js?v=25"></script>
   <script src="./fonts.js?v=25"></script>
   <script src="./queue.js?v=25"></script>
-  <script src="./audio.js?v=25"></script>
+  <script src="./audio.js?v=27"></script>
   <script src="./stats-day.js?v=26"></script>
   <script src="./stats-macro.js?v=26"></script>
   <script src="./stats-extra.js?v=26"></script>
-  <script src="./app.js?v=25"></script>
+  <script src="./app.js?v=27"></script>
 </body>
 </html>

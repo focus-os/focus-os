@@ -97,6 +97,82 @@ window.FocusAudio = (() => {
     }
   ];
 
+  // Curated direct HTTPS Icecast/MP3 internet radio stations (zero chapters, ad-free live focus audio)
+  const RADIO_STATIONS = [
+    {
+      id: 'radio_somafm_groovesalad',
+      name: 'SomaFM — Groove Salad',
+      uploader: 'SomaFM',
+      sub: 'Chill ambient downtempo · Live Radio',
+      url: 'https://ice1.somafm.com/groovesalad-128-mp3',
+      isLive: true,
+      isDirectStream: true
+    },
+    {
+      id: 'radio_somafm_dronezone',
+      name: 'SomaFM — Drone Zone',
+      uploader: 'SomaFM',
+      sub: 'Deep space study ambient · Live Radio',
+      url: 'https://ice1.somafm.com/dronezone-128-mp3',
+      isLive: true,
+      isDirectStream: true
+    },
+    {
+      id: 'radio_somafm_deepspaceone',
+      name: 'SomaFM — Deep Space One',
+      uploader: 'SomaFM',
+      sub: 'Deep ambient electronic · Live Radio',
+      url: 'https://ice1.somafm.com/deepspaceone-128-mp3',
+      isLive: true,
+      isDirectStream: true
+    },
+    {
+      id: 'radio_somafm_lush',
+      name: 'SomaFM — Lush',
+      uploader: 'SomaFM',
+      sub: 'Mellow chillout · Live Radio',
+      url: 'https://ice1.somafm.com/lush-128-mp3',
+      isLive: true,
+      isDirectStream: true
+    },
+    {
+      id: 'radio_somafm_spacestation',
+      name: 'SomaFM — Space Station',
+      uploader: 'SomaFM',
+      sub: 'Mid-tempo ambient electronica · Live Radio',
+      url: 'https://ice1.somafm.com/spacestation-128-mp3',
+      isLive: true,
+      isDirectStream: true
+    },
+    {
+      id: 'radio_nightride_chillsynth',
+      name: 'Nightride FM — Chillsynth',
+      uploader: 'Nightride FM',
+      sub: 'Late-night chill synthwave · Live Radio',
+      url: 'https://stream.nightride.fm/chillsynth.mp3',
+      isLive: true,
+      isDirectStream: true
+    },
+    {
+      id: 'radio_nightwave_plaza',
+      name: 'Nightwave Plaza',
+      uploader: 'Nightwave Plaza',
+      sub: '24/7 vaporwave & lofi radio · Live Radio',
+      url: 'https://radio.plaza.one/mp3',
+      isLive: true,
+      isDirectStream: true
+    },
+    {
+      id: 'radio_paradise_mellow',
+      name: 'Radio Paradise — Mellow Mix',
+      uploader: 'Radio Paradise',
+      sub: 'Calm mellow focus · Live Radio',
+      url: 'https://stream.radioparadise.com/mellow-192',
+      isLive: true,
+      isDirectStream: true
+    }
+  ];
+
   // Valid 100ms silent 16-bit PCM WAV (8000 Hz mono) for reliable Android gesture unlock
   const SILENT_WAV_URI = 'data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
@@ -173,6 +249,7 @@ window.FocusAudio = (() => {
     thumbnailUrl: '',
     url: '',
     isLive: false,
+    isDirectStream: false,
     nativeEngine: false,
     playerState: -1, // YT.PlayerState: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
     currentTime: 0,
@@ -181,8 +258,93 @@ window.FocusAudio = (() => {
     muted: false,
     nativeControls: false,
     loading: false,
-    error: ''
+    error: '',
+    errorCode: ''
   };
+
+  function isBotCheckMessage(msg) {
+    return /\bbot\b|sign[- ]?in|confirm you'?re not a bot|verify you are not a bot/i.test(String(msg || ''));
+  }
+
+  let directStreamEl = null;
+  function ensureDirectStreamEl() {
+    if (directStreamEl) return directStreamEl;
+    const a = document.createElement('audio');
+    a.preload = 'none';
+    a.setAttribute('playsinline', '');
+    a.style.display = 'none';
+    a.dataset.focusAudio = 'direct-stream';
+    if (document.body) {
+      document.body.appendChild(a);
+    } else {
+      document.addEventListener('DOMContentLoaded', () => document.body.appendChild(a), { once: true });
+    }
+    a.addEventListener('playing', () => {
+      if (primarySource !== 'stream' || !ytState.active || !ytState.isDirectStream || ytState.nativeEngine) return;
+      ytState.loading = false;
+      ytState.error = '';
+      ytState.errorCode = '';
+      ytState.playerState = 1;
+      paused = false;
+      pausedAt = 0;
+      syncMediaSession();
+      emitStreamProgress();
+      notify();
+    });
+    a.addEventListener('waiting', () => {
+      if (primarySource !== 'stream' || !ytState.active || !ytState.isDirectStream || ytState.nativeEngine) return;
+      ytState.loading = true;
+      ytState.playerState = 3;
+      notify();
+    });
+    a.addEventListener('pause', () => {
+      if (primarySource !== 'stream' || !ytState.active || !ytState.isDirectStream || ytState.nativeEngine) return;
+      if (a.ended) return;
+      ytState.loading = false;
+      ytState.playerState = 2;
+      syncMediaSession();
+      emitStreamProgress();
+      notify();
+    });
+    a.addEventListener('timeupdate', () => {
+      if (primarySource !== 'stream' || !ytState.active || !ytState.isDirectStream || ytState.nativeEngine) return;
+      if (Number.isFinite(a.currentTime) && a.currentTime >= 0) {
+        ytState.currentTime = a.currentTime;
+      }
+      if (Number.isFinite(a.duration) && a.duration > 0) {
+        ytState.duration = ytState.isLive ? 0 : a.duration;
+      }
+      emitStreamProgress();
+    });
+    a.addEventListener('loadedmetadata', () => {
+      if (primarySource !== 'stream' || !ytState.active || !ytState.isDirectStream || ytState.nativeEngine) return;
+      if (Number.isFinite(a.duration) && a.duration > 0) {
+        ytState.duration = ytState.isLive ? 0 : a.duration;
+      } else {
+        ytState.duration = 0;
+      }
+      emitStreamProgress();
+      notify();
+    });
+    a.addEventListener('ended', () => {
+      if (primarySource !== 'stream' || !ytState.active || !ytState.isDirectStream || ytState.nativeEngine) return;
+      ytState.loading = false;
+      ytState.playerState = 0;
+      emitStreamProgress();
+      notify();
+      if (onStreamEndedCb) onStreamEndedCb(ytState.videoId || ytState.url);
+    });
+    a.addEventListener('error', () => {
+      if (primarySource !== 'stream' || !ytState.active || !ytState.isDirectStream || ytState.nativeEngine) return;
+      ytState.loading = false;
+      ytState.playerState = -1;
+      ytState.errorCode = 'DIRECT_STREAM_ERROR';
+      ytState.error = 'Could not play radio stream — check connection or tap Retry.';
+      notify();
+    });
+    directStreamEl = a;
+    return a;
+  }
 
   function persistAudioSession() {
     try {
@@ -508,7 +670,29 @@ window.FocusAudio = (() => {
     };
   }
 
-  // ---------- YOUTUBE / YOUTUBE MUSIC URL PARSER + TRACKLIST PARSER ----------
+  // ---------- YOUTUBE / YOUTUBE MUSIC / DIRECT RADIO URL PARSER + TRACKLIST PARSER ----------
+  function isDirectAudioUrl(raw) {
+    const input = String(raw || '').trim();
+    if (!input) return false;
+    let u;
+    try {
+      u = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`);
+    } catch (_) {
+      return false;
+    }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const host = u.hostname.replace(/^www\./i, '').replace(/^m\./i, '').toLowerCase();
+    if (host === 'youtube.com' || host === 'music.youtube.com' || host === 'youtube-nocookie.com' || host === 'youtu.be') {
+      return false;
+    }
+    const pathAndQuery = `${u.pathname}${u.search}`.toLowerCase();
+    if (/\.(mp3|aac|m4a|ogg|oga|opus|flac|wav|m3u8)(\?|#|&|$)/i.test(pathAndQuery)) return true;
+    if (/(^|\.)(ice\d*|stream|radio|radioparadise|somafm|nightride|plaza\.one|shoutcast|icecast)(\.|$)/i.test(host)) return true;
+    if (/\/(stream|radio|listen|live|mp3|aac|mellow|groovesalad|dronezone|deepspaceone|lush|spacestation|chillsynth)(\/|$|-|\?)/i.test(pathAndQuery)) return true;
+    if (u.port && /\/;|\/stream|\/live|\/radio|\/listen/i.test(pathAndQuery)) return true;
+    return false;
+  }
+
   function parseStreamUrl(raw) {
     const input = (raw || '').trim();
     if (!input) return null;
@@ -521,6 +705,7 @@ window.FocusAudio = (() => {
         playlistId: null,
         channelId: null,
         isLive: false,
+        isDirectStream: false,
         url: `https://www.youtube.com/watch?v=${input}`
       };
     }
@@ -534,7 +719,30 @@ window.FocusAudio = (() => {
 
     const host = u.hostname.replace(/^www\./i, '').replace(/^m\./i, '').toLowerCase();
     const isYt = host === 'youtube.com' || host === 'music.youtube.com' || host === 'youtube-nocookie.com' || host === 'youtu.be';
-    if (!isYt) return null;
+    if (!isYt) {
+      if ((u.protocol === 'https:' || u.protocol === 'http:') && isDirectAudioUrl(u.href)) {
+        const cleanHost = host.replace(/^ice\d*\./i, '');
+        const seg = (u.pathname.split('/').filter(Boolean).pop() || '')
+          .replace(/\.(mp3|aac|m4a|ogg|oga|opus|flac|wav|m3u8)$/i, '')
+          .replace(/[-_]+/g, ' ')
+          .trim();
+        const label = seg ? `${cleanHost} — ${seg}` : cleanHost;
+        const isStaticFile = /\.(mp3|aac|m4a|ogg|oga|opus|flac|wav)$/i.test(u.pathname)
+          && !/(^|\.)(ice\d*|stream|radio|plaza\.one|nightride|somafm|radioparadise)(\.|$)/i.test(host);
+        return {
+          label,
+          title: label,
+          uploader: cleanHost,
+          videoId: null,
+          playlistId: null,
+          channelId: null,
+          isLive: !isStaticFile,
+          isDirectStream: true,
+          url: u.href
+        };
+      }
+      return null;
+    }
 
     let videoId = null;
     let playlistId = u.searchParams.get('list');
@@ -845,7 +1053,10 @@ window.FocusAudio = (() => {
       }
       if (primarySource !== 'stream' || !ytState.active) return;
       ytState.loading = false;
-      ytState.error = (ev && ev.message) || 'Native stream error';
+      const errMsg = (ev && ev.message) || 'Native stream error';
+      const rawCode = (ev && ev.code) || '';
+      ytState.error = errMsg;
+      ytState.errorCode = (rawCode === 'BOT_CHECK' || isBotCheckMessage(errMsg)) ? 'BOT_CHECK' : rawCode;
       notify();
     });
   }
@@ -859,6 +1070,13 @@ window.FocusAudio = (() => {
         if (native.setMuted) native.setMuted({ muted });
         if (native.setVolume) native.setVolume({ volume: muted ? 0 : effective });
       } catch (_) {}
+      return;
+    }
+    if (ytState.isDirectStream && directStreamEl) {
+      const effective = Math.min(1, Math.max(0, (ytState.volume / 100) * masterVolume));
+      const muted = Boolean(ytState.muted || effective === 0);
+      directStreamEl.muted = muted;
+      directStreamEl.volume = muted ? 0 : effective;
       return;
     }
     if (!ytPlayer || !ytReady) return;
@@ -1685,6 +1903,13 @@ window.FocusAudio = (() => {
         if (native.stop) native.stop().catch(() => {});
       } catch (_) {}
     } else if (!ytState.nativeEngine) {
+      if (directStreamEl) {
+        try {
+          directStreamEl.pause();
+          directStreamEl.removeAttribute('src');
+          directStreamEl.load();
+        } catch (_) {}
+      }
       try {
         if (ytPlayer && ytReady && ytPlayer.stopVideo) {
           ytPlayer.stopVideo();
@@ -1695,6 +1920,7 @@ window.FocusAudio = (() => {
     }
     ytState.active = false;
     ytState.nativeEngine = false;
+    ytState.isDirectStream = false;
     ytState.loading = false;
     ytState.playerState = -1;
     ytState.currentTime = 0;
@@ -1702,6 +1928,7 @@ window.FocusAudio = (() => {
     ytState.uploader = '';
     ytState.thumbnailUrl = '';
     ytState.error = '';
+    ytState.errorCode = '';
     if (primarySource === 'stream') {
       primarySource = null;
       if (hydratedResume && hydratedResume.source === 'stream') hydratedResume = null;
@@ -1734,30 +1961,36 @@ window.FocusAudio = (() => {
     pausedAt = 0;
     lastError = '';
 
+    const targetUrl = info.url || (info.videoId ? `https://www.youtube.com/watch?v=${info.videoId}` : '');
+    const isDirect = Boolean(
+      info.isDirectStream
+      || (!info.videoId && !info.playlistId && !info.channelId && targetUrl && isDirectAudioUrl(targetUrl))
+    );
+
     if (native) {
       ensureNativeStreamListeners();
-      const targetUrl = info.url || (info.videoId ? `https://www.youtube.com/watch?v=${info.videoId}` : '');
       if (!targetUrl) return false;
 
       const sameNativeLoaded = !info.forceReload
         && !ytState.error
         && ytState.active
         && ytState.nativeEngine
-        && info.videoId
-        && info.videoId === ytState.videoId
-        && !info.playlistId;
+        && ((isDirect && ytState.isDirectStream && ytState.url === targetUrl)
+          || (!isDirect && info.videoId && info.videoId === ytState.videoId && !info.playlistId));
 
       ytState.active = true;
       ytState.nativeEngine = true;
-      ytState.videoId = info.videoId || null;
-      ytState.playlistId = info.playlistId || null;
-      ytState.channelId = info.channelId || null;
-      ytState.title = info.label || info.title || info.name || 'YouTube Stream';
-      ytState.uploader = info.uploader || '';
-      ytState.thumbnailUrl = info.thumbnailUrl || '';
+      ytState.isDirectStream = isDirect;
+      ytState.videoId = isDirect ? null : (info.videoId || null);
+      ytState.playlistId = isDirect ? null : (info.playlistId || null);
+      ytState.channelId = isDirect ? null : (info.channelId || null);
+      ytState.title = info.title || info.label || info.name || (isDirect ? 'Live Radio' : 'YouTube Stream');
+      ytState.uploader = info.uploader || (isDirect ? 'Internet Radio' : '');
+      ytState.thumbnailUrl = isDirect ? '' : (info.thumbnailUrl || '');
       ytState.url = targetUrl;
-      ytState.isLive = Boolean(info.isLive);
+      ytState.isLive = isDirect ? (info.isLive !== false) : Boolean(info.isLive);
       ytState.error = '';
+      ytState.errorCode = '';
 
       if (sameNativeLoaded) {
         try {
@@ -1780,23 +2013,29 @@ window.FocusAudio = (() => {
 
       try {
         applyYtVolume();
-        const res = await native.loadAndPlay({
+        const payload = {
           url: targetUrl,
-          startAtSec: Math.max(0, Number(info.startSeconds) || 0),
-          titleOverride: info.titleOverride || ''
-        });
+          startAtSec: isDirect && info.isLive !== false ? 0 : Math.max(0, Number(info.startSeconds) || 0),
+          titleOverride: info.titleOverride || info.title || info.label || info.name || '',
+          uploader: info.uploader || '',
+          thumbnailUrl: isDirect ? '' : (info.thumbnailUrl || ''),
+          isDirectStream: isDirect
+        };
+        if (typeof info.isLive === 'boolean') payload.isLive = info.isLive;
+        const res = await native.loadAndPlay(payload);
         if (seq !== nativeLoadSeq || !ytState.active || primarySource !== 'stream') {
           return false;
         }
         if (res && res.cancelled) return false;
         if (res) {
-          if (res.videoId) ytState.videoId = res.videoId;
+          if (typeof res.isDirectStream === 'boolean') ytState.isDirectStream = res.isDirectStream;
+          if (res.videoId) ytState.videoId = ytState.isDirectStream ? null : res.videoId;
           if (res.title) ytState.title = res.title;
           if (res.uploader) ytState.uploader = res.uploader;
           if (typeof res.durationSec === 'number') ytState.duration = res.isLive ? 0 : Math.max(0, res.durationSec);
           if (typeof res.isLive === 'boolean') ytState.isLive = res.isLive;
-          if (res.thumbnailUrl !== undefined) ytState.thumbnailUrl = res.thumbnailUrl || '';
-          if (onStreamMetaCb) {
+          if (res.thumbnailUrl !== undefined) ytState.thumbnailUrl = ytState.isDirectStream ? '' : (res.thumbnailUrl || '');
+          if (onStreamMetaCb && !ytState.isDirectStream) {
             try { onStreamMetaCb(res); } catch (_) {}
           }
         }
@@ -1812,15 +2051,105 @@ window.FocusAudio = (() => {
         if (seq === nativeLoadSeq) {
           ytState.loading = false;
           ytState.playerState = -1;
-          ytState.error = (err && (err.message || err.errorMessage)) || 'Could not extract native audio stream';
+          const errMsg = (err && (err.message || err.errorMessage)) || (isDirect ? 'Could not play radio stream' : 'Could not extract native audio stream');
+          const rawCode = (err && (err.code || err.errorCode)) || '';
+          ytState.error = errMsg;
+          ytState.errorCode = (!isDirect && (rawCode === 'BOT_CHECK' || isBotCheckMessage(errMsg))) ? 'BOT_CHECK' : rawCode;
           notify();
         }
         return false;
       }
     }
 
+    // Web PWA fallback: HTML5 <audio> for direct radio / audio URLs
+    if (isDirect) {
+      if (!targetUrl) return false;
+      stopStreamPoll();
+      ytPendingLoad = null;
+      try {
+        if (ytPlayer && ytReady && ytPlayer.pauseVideo) ytPlayer.pauseVideo();
+      } catch (_) {}
+
+      const a = ensureDirectStreamEl();
+      const sameDirectLoaded = !info.forceReload
+        && !ytState.error
+        && ytState.active
+        && !ytState.nativeEngine
+        && ytState.isDirectStream
+        && ytState.url === targetUrl
+        && Boolean(a.src);
+
+      ytState.active = true;
+      ytState.nativeEngine = false;
+      ytState.isDirectStream = true;
+      ytState.videoId = null;
+      ytState.playlistId = null;
+      ytState.channelId = null;
+      ytState.title = info.title || info.label || info.name || 'Live Radio';
+      ytState.uploader = info.uploader || 'Internet Radio';
+      ytState.thumbnailUrl = '';
+      ytState.url = targetUrl;
+      ytState.isLive = info.isLive !== false;
+      ytState.error = '';
+      ytState.errorCode = '';
+
+      if (sameDirectLoaded) {
+        try {
+          applyYtVolume();
+          await a.play();
+        } catch (_) {
+          ytState.loading = false;
+          ytState.playerState = 2;
+          notify();
+          return false;
+        }
+        ytState.playerState = 1;
+        persistAudioSession();
+        syncMediaSession();
+        emitStreamProgress();
+        notify();
+        return true;
+      }
+
+      ytState.currentTime = 0;
+      ytState.duration = 0;
+      ytState.loading = true;
+      ytState.playerState = 3;
+      notify();
+
+      try {
+        a.pause();
+        a.src = targetUrl;
+        applyYtVolume();
+        a.load();
+        await a.play();
+        ytState.loading = false;
+        ytState.playerState = 1;
+        persistAudioSession();
+        syncMediaSession();
+        emitStreamProgress();
+        notify();
+        return true;
+      } catch (_) {
+        ytState.loading = false;
+        ytState.playerState = -1;
+        ytState.errorCode = 'DIRECT_STREAM_ERROR';
+        ytState.error = 'Could not play radio stream — check connection or tap Retry.';
+        notify();
+        return false;
+      }
+    }
+
     // Web PWA fallback: persistent YouTube IFrame Player API
+    if (directStreamEl) {
+      try {
+        directStreamEl.pause();
+        directStreamEl.removeAttribute('src');
+        directStreamEl.load();
+      } catch (_) {}
+    }
     const sameLoaded = ytState.active
+      && !ytState.isDirectStream
       && ytPlayer
       && ytReady
       && ((info.videoId && info.videoId === ytState.videoId && !info.playlistId)
@@ -1828,6 +2157,7 @@ window.FocusAudio = (() => {
 
     ytState.active = true;
     ytState.nativeEngine = false;
+    ytState.isDirectStream = false;
     ytState.videoId = info.videoId || null;
     ytState.playlistId = info.playlistId || null;
     ytState.channelId = info.channelId || null;
@@ -1837,6 +2167,7 @@ window.FocusAudio = (() => {
     ytState.url = info.url || (info.videoId ? `https://www.youtube.com/watch?v=${info.videoId}` : '');
     ytState.isLive = Boolean(info.isLive);
     ytState.error = '';
+    ytState.errorCode = '';
 
     if (sameLoaded) {
       // Already loaded in persistent player -> simply resume without re-cueing
@@ -1883,6 +2214,13 @@ window.FocusAudio = (() => {
       try {
         if (native.pause) native.pause().catch(() => {});
       } catch (_) {}
+    } else if (ytState.isDirectStream && directStreamEl) {
+      try {
+        if (Number.isFinite(directStreamEl.currentTime) && directStreamEl.currentTime >= 0) {
+          ytState.currentTime = directStreamEl.currentTime;
+        }
+        directStreamEl.pause();
+      } catch (_) {}
     } else {
       try {
         if (ytPlayer && ytReady && ytPlayer.getCurrentTime) {
@@ -1916,6 +2254,7 @@ window.FocusAudio = (() => {
         channelId: meta.channelId || ytState.channelId || null,
         url: meta.url || ytState.url || '',
         isLive: Boolean(meta.isLive || ytState.isLive),
+        isDirectStream: Boolean(meta.isDirectStream || ytState.isDirectStream),
         startSeconds: startSec,
         forceReload: true
       });
@@ -1929,6 +2268,12 @@ window.FocusAudio = (() => {
       try {
         applyYtVolume();
         if (native.resume) native.resume().catch(() => {});
+      } catch (_) {}
+    } else if (ytState.isDirectStream && directStreamEl) {
+      try {
+        applyYtVolume();
+        if (!directStreamEl.src && ytState.url) directStreamEl.src = ytState.url;
+        directStreamEl.play().catch(() => {});
       } catch (_) {}
     } else {
       try {
@@ -1964,6 +2309,23 @@ window.FocusAudio = (() => {
         if (native.seekTo) native.seekTo({ seconds: sec }).catch(() => {});
         if (forcePlay && native.resume) {
           native.resume().catch(() => {});
+          paused = false;
+          pausedAt = 0;
+          ytState.playerState = 1;
+        }
+      } catch (_) {}
+      emitStreamProgress();
+      syncMediaSession();
+      notify();
+      return;
+    }
+    if (ytState.isDirectStream && directStreamEl) {
+      try {
+        if (!ytState.isLive && Number.isFinite(directStreamEl.duration) && directStreamEl.duration > 0) {
+          directStreamEl.currentTime = Math.min(directStreamEl.duration, sec);
+        }
+        if (forcePlay) {
+          directStreamEl.play().catch(() => {});
           paused = false;
           pausedAt = 0;
           ytState.playerState = 1;
@@ -2797,6 +3159,7 @@ window.FocusAudio = (() => {
         thumbnailUrl: ytState.thumbnailUrl,
         url: ytState.url,
         nativeEngine: Boolean(ytState.nativeEngine),
+        isDirectStream: Boolean(ytState.isDirectStream),
         isLive: Boolean(ytState.isLive && ytState.duration <= 0) || (hasStream && ytState.duration <= 0),
         playerState: ytState.playerState,
         currentTime: ytState.currentTime,
@@ -2805,7 +3168,8 @@ window.FocusAudio = (() => {
         muted: ytState.muted,
         nativeControls: ytState.nativeControls,
         loading: ytState.loading,
-        error: ytState.error
+        error: ytState.error,
+        errorCode: ytState.errorCode || ''
       },
       activeCount,
       activeIds,
@@ -2887,8 +3251,10 @@ window.FocusAudio = (() => {
       ytState.thumbnailUrl = sm.thumbnailUrl || '';
       ytState.url = sm.url || (sm.videoId ? `https://www.youtube.com/watch?v=${sm.videoId}` : '');
       ytState.isLive = Boolean(sm.isLive);
+      ytState.isDirectStream = Boolean(sm.isDirectStream || (!sm.videoId && !sm.playlistId && !sm.channelId && sm.url && isDirectAudioUrl(sm.url)));
       ytState.loading = false;
       ytState.error = '';
+      ytState.errorCode = '';
       ytState.playerState = 2;
       ytState.duration = sm.isLive ? 0 : dur;
       ytState.currentTime = sm.isLive ? 0 : (dur > 0 ? Math.min(dur, pos) : pos);
@@ -3004,6 +3370,8 @@ window.FocusAudio = (() => {
     TRACKS,
     localTracks,
     STREAM_PRESETS,
+    RADIO_STATIONS,
+    isDirectAudioUrl,
     isNativeStreamAvailable,
     getAllTracks,
     getBuiltinTracks,

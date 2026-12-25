@@ -3371,6 +3371,19 @@ body.zen-mode #view-timer {
   justify-self: center;
 }
 
+#view-timer #timer-btn-toggle svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+#view-timer #timer-btn-toggle.is-running {
+  border-color: #FFFFFF;
+  color: #FFFFFF;
+}
+
 #view-timer .timer-bottom-bar > .timer-bottom-right {
   justify-self: end;
   display: flex;
@@ -5300,10 +5313,54 @@ body.zen-mode #view-timer .timer-bottom-right {
   border: 1px solid var(--obs-danger-border);
   border-radius: 10px;
   padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#music-layout-root .audio-stream-error-box.is-bot-check {
+  background: #0C0C0F;
+  border-color: #2E2E36;
 }
 
 #music-layout-root .audio-stream-error-text {
   color: var(--obs-danger-text);
+  flex: 1;
+  min-width: 140px;
+}
+
+#music-layout-root .audio-stream-error-box.is-bot-check .audio-stream-error-text {
+  color: #E4E4E7;
+}
+
+#music-layout-root .audio-stream-error-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+#music-layout-root .music-np-badge.is-live-radio {
+  background: #0D0D11;
+  border-color: #2A2A32;
+  color: #E4E4E7;
+}
+
+#music-layout-root .stream-radio-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #0B0B0F;
+  border: 1px solid #23232B;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #A1A1AA;
+  flex-shrink: 0;
 }
 
 #music-layout-root .stream-filter-row {
