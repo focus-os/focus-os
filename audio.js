@@ -185,10 +185,6 @@ window.FocusAudio = (() => {
     errorCode: ''
   };
 
-  function isBotCheckMessage(msg) {
-    return /\bbot\b|sign[- ]?in|confirm you'?re not a bot|verify you are not a bot/i.test(String(msg || ''));
-  }
-
   function persistAudioSession() {
     try {
       const payload = {
@@ -858,7 +854,7 @@ window.FocusAudio = (() => {
       const errMsg = (ev && ev.message) || 'Native stream error';
       const rawCode = (ev && ev.code) || '';
       ytState.error = errMsg;
-      ytState.errorCode = (rawCode === 'BOT_CHECK' || isBotCheckMessage(errMsg)) ? 'BOT_CHECK' : rawCode;
+      ytState.errorCode = rawCode;
       notify();
     });
   }
@@ -1838,7 +1834,7 @@ window.FocusAudio = (() => {
           const errMsg = (err && (err.message || err.errorMessage)) || 'Could not extract native audio stream';
           const rawCode = (err && (err.code || err.errorCode)) || '';
           ytState.error = errMsg;
-          ytState.errorCode = (rawCode === 'BOT_CHECK' || isBotCheckMessage(errMsg)) ? 'BOT_CHECK' : rawCode;
+          ytState.errorCode = rawCode;
           notify();
         }
         return false;

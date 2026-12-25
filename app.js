@@ -251,7 +251,6 @@
           const top = openModals[openModals.length - 1];
           if (top.id === 'modal-audio') closeAudioModal();
           else if (top.id === 'modal-queue') closeQueueModal();
-          else if (top.id === 'yt-signin-success-modal') closeYtSignInSuccessModal();
           else top.classList.add('hidden');
           return;
         }
@@ -3748,25 +3747,14 @@
     }
   }
 
-  function isBotCheckError(errText, streamState) {
-    if (streamState && streamState.errorCode === 'BOT_CHECK') return true;
-    return /\bbot\b|sign[- ]?in|confirm you'?re not a bot|verify you are not a bot/i.test(String(errText || ''));
-  }
-
   function renderStreamPanel() {
     const st = FocusAudio.getState();
     const errorBox = $('audio-stream-error-box');
     const errorEl = $('audio-stream-error');
-    const signInFixBtn = $('audio-stream-signin-fix');
     const errText = state.streamError || (st.stream && st.stream.error) || '';
-    const isBotCheck = Boolean(errText && isNativeStreamMode() && isBotCheckError(errText, st.stream));
     if (errorEl) errorEl.textContent = errText;
     if (errorBox) {
       errorBox.classList.toggle('hidden', !errText);
-      errorBox.classList.toggle('is-bot-check', isBotCheck);
-    }
-    if (signInFixBtn) {
-      signInFixBtn.classList.toggle('hidden', !isBotCheck);
     }
 
     const activeStream = st.stream && st.stream.active ? st.stream : null;
@@ -4766,64 +4754,6 @@
     el.style.setProperty('--slider-pct', `${Math.max(0, Math.min(100, pct)).toFixed(2)}%`);
   }
 
-  function getNativeStreamPlugin() {
-    if (
-      window.Capacitor
-      && typeof window.Capacitor.isNativePlatform === 'function'
-      && window.Capacitor.isNativePlatform()
-      && window.Capacitor.Plugins
-      && window.Capacitor.Plugins.NativeStream
-    ) {
-      return window.Capacitor.Plugins.NativeStream;
-    }
-    return null;
-  }
-
-  async function refreshYouTubeAuthUi() {
-    const section = $('set-yt-auth-section');
-    const statusEl = $('set-yt-auth-status');
-    const signInBtn = $('btn-yt-signin');
-    const signOutBtn = $('btn-yt-signout');
-    if (!section) return;
-
-    const plugin = getNativeStreamPlugin();
-    if (!plugin || typeof plugin.getYouTubeAuthStatus !== 'function') {
-      section.classList.add('hidden');
-      return;
-    }
-
-    section.classList.remove('hidden');
-    let signedIn = false;
-    try {
-      const res = await plugin.getYouTubeAuthStatus();
-      signedIn = Boolean(res && res.signedIn);
-    } catch (_) {}
-
-    if (statusEl) statusEl.textContent = signedIn ? 'Signed in' : 'Not signed in';
-    if (signInBtn) signInBtn.classList.toggle('hidden', signedIn);
-    if (signOutBtn) signOutBtn.classList.toggle('hidden', !signedIn);
-  }
-
-  let ytSignInReturnFocus = null;
-  function openYtSignInSuccessModal() {
-    const modal = $('yt-signin-success-modal');
-    if (!modal) return;
-    ytSignInReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    modal.classList.remove('hidden');
-    const doneBtn = $('yt-signin-success-done');
-    if (doneBtn) requestAnimationFrame(() => doneBtn.focus());
-  }
-
-  function closeYtSignInSuccessModal() {
-    const modal = $('yt-signin-success-modal');
-    if (!modal || modal.classList.contains('hidden')) return;
-    modal.classList.add('hidden');
-    if (ytSignInReturnFocus && typeof ytSignInReturnFocus.focus === 'function' && ytSignInReturnFocus.isConnected) {
-      ytSignInReturnFocus.focus();
-    }
-    ytSignInReturnFocus = null;
-  }
-
   function openSettingsPage(pageId) {
     const valid = pageId && Object.prototype.hasOwnProperty.call(SETTINGS_PAGE_TITLES, pageId);
     state.activeSettingsPage = valid ? pageId : null;
@@ -4857,7 +4787,6 @@
           renderAboutCounts();
         } else if (pageId === 'timer') {
           refreshDndStatusUi();
-          refreshYouTubeAuthUi();
         }
       }
     } else {
@@ -5216,7 +5145,6 @@
       chimeBtn.classList.toggle('muted', !chimesOn);
     }
     refreshDndStatusUi();
-    refreshYouTubeAuthUi();
     $('set-storage-status').textContent = fmtBackupAge(state.settings.lastBackupAt);
 
     $('set-subjects-list').innerHTML = state.subjects.map((s) => `
@@ -5556,21 +5484,10 @@
     $('modal-audio').addEventListener('click', (e) => {
       if (e.target === $('modal-audio')) closeAudioModal();
     });
-    const ytSuccessModal = $('yt-signin-success-modal');
-    if (ytSuccessModal) {
-      ytSuccessModal.addEventListener('click', (e) => {
-        if (e.target === ytSuccessModal) closeYtSignInSuccessModal();
-      });
-    }
-    const ytSuccessDoneBtn = $('yt-signin-success-done');
-    if (ytSuccessDoneBtn) {
-      ytSuccessDoneBtn.addEventListener('click', closeYtSignInSuccessModal);
-    }
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (state.isDraggingReorder) return;
         if (isRowMenuOpen()) closeRowMenu();
-        else if (ytSuccessModal && !ytSuccessModal.classList.contains('hidden')) closeYtSignInSuccessModal();
         else if (isQueueModalOpen()) closeQueueModal();
         else if (!$('modal-track-rename').classList.contains('hidden')) $('modal-track-rename').classList.add('hidden');
         else if (!$('modal-chapters').classList.contains('hidden')) $('modal-chapters').classList.add('hidden');
@@ -6025,40 +5942,6 @@
         updateSoundLabel();
         renderMusicView();
         syncYtHostPosition();
-      });
-    }
-    const streamSignInFixBtn = $('audio-stream-signin-fix');
-    if (streamSignInFixBtn) {
-      streamSignInFixBtn.addEventListener('click', async () => {
-        const plugin = getNativeStreamPlugin();
-        if (!plugin || typeof plugin.loginYouTube !== 'function' || !window.FocusAudio) return;
-        const prevText = streamSignInFixBtn.textContent;
-        streamSignInFixBtn.disabled = true;
-        streamSignInFixBtn.textContent = 'Signing in...';
-        try {
-          const res = await plugin.loginYouTube();
-          await refreshYouTubeAuthUi();
-          if (res && res.signedIn) {
-            state.streamError = '';
-            openYtSignInSuccessModal();
-            const rawUrl = ($('audio-stream-url') && $('audio-stream-url').value) || (state.activeStream && state.activeStream.url) || '';
-            const parsed = FocusAudio.parseStreamUrl(rawUrl);
-            const target = state.activeStream && state.activeStream.url
-              ? { ...state.activeStream, forceReload: true }
-              : (parsed ? { ...parsed, forceReload: true } : null);
-            if (target) {
-              await FocusAudio.loadStream(target);
-            }
-            updateSoundLabel();
-            renderMusicView();
-            syncYtHostPosition();
-          }
-        } catch (_) {
-          // Leave existing error banner intact so user can retry manually
-        } finally {
-          streamSignInFixBtn.disabled = false;
-          streamSignInFixBtn.textContent = prevText;
-        }
       });
     }
 
@@ -6803,45 +6686,6 @@
         const fn = getFocusNative();
         if (fn && typeof fn.openDndSettings === 'function') {
           fn.openDndSettings().catch(() => {});
-        }
-      });
-    }
-
-    const ytSignInBtn = $('btn-yt-signin');
-    if (ytSignInBtn) {
-      ytSignInBtn.addEventListener('click', async () => {
-        const plugin = getNativeStreamPlugin();
-        if (!plugin || typeof plugin.loginYouTube !== 'function') return;
-        const prev = ytSignInBtn.textContent;
-        ytSignInBtn.disabled = true;
-        ytSignInBtn.textContent = 'Signing in...';
-        try {
-          const res = await plugin.loginYouTube();
-          await refreshYouTubeAuthUi();
-          if (res && res.signedIn) {
-            openYtSignInSuccessModal();
-          }
-        } catch (_) {
-          // Keep current state intact
-        } finally {
-          ytSignInBtn.disabled = false;
-          ytSignInBtn.textContent = prev;
-        }
-      });
-    }
-    const ytSignOutBtn = $('btn-yt-signout');
-    if (ytSignOutBtn) {
-      ytSignOutBtn.addEventListener('click', async () => {
-        const plugin = getNativeStreamPlugin();
-        if (!plugin || typeof plugin.logoutYouTube !== 'function') return;
-        ytSignOutBtn.disabled = true;
-        try {
-          await plugin.logoutYouTube();
-          await refreshYouTubeAuthUi();
-        } catch (_) {
-          // Keep current state intact
-        } finally {
-          ytSignOutBtn.disabled = false;
         }
       });
     }

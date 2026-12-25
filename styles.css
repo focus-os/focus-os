@@ -5320,19 +5320,10 @@ body.zen-mode #view-timer .timer-bottom-right {
   flex-wrap: wrap;
 }
 
-#music-layout-root .audio-stream-error-box.is-bot-check {
-  background: #0C0C0F;
-  border-color: #2E2E36;
-}
-
 #music-layout-root .audio-stream-error-text {
   color: var(--obs-danger-text);
   flex: 1;
   min-width: 140px;
-}
-
-#music-layout-root .audio-stream-error-box.is-bot-check .audio-stream-error-text {
-  color: #E4E4E7;
 }
 
 #music-layout-root .audio-stream-error-actions {
@@ -7391,144 +7382,5 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
   .settings-row:has(#typo-reset-btn) {
     flex-direction: column;
     align-items: stretch;
-  }
-}
-
-/* ---------- YOUTUBE SIGN-IN CONFIRMATION MODAL ---------- */
-.yt-signin-success-backdrop {
-  background: rgba(0, 0, 0, 0.75);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  overscroll-behavior: contain;
-}
-
-.yt-signin-success-backdrop.hidden {
-  display: none;
-}
-
-.yt-signin-success-card {
-  width: 100%;
-  max-width: 316px;
-  background: #09090B;
-  border: 1px solid #1C1C21;
-  border-radius: 12px;
-  padding: 28px 24px 22px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 10px;
-  overscroll-behavior: contain;
-  animation: ytModalPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.yt-signin-success-badge {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  background: #070709;
-  border: 1px solid rgba(74, 222, 128, 0.35);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 4px;
-  animation: ytBadgePopIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-}
-
-.yt-signin-success-check {
-  width: 26px;
-  height: 26px;
-  color: #4ADE80;
-}
-
-.yt-signin-success-check path {
-  stroke-dasharray: 28;
-  stroke-dashoffset: 0;
-  animation: ytCheckDraw 0.32s ease-out 0.06s both;
-}
-
-.yt-signin-success-title {
-  margin: 0;
-  font-size: 16.5px;
-  font-weight: 600;
-  color: #FFFFFF;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
-}
-
-.yt-signin-success-sub {
-  margin: 0;
-  font-size: 12.5px;
-  font-weight: 400;
-  color: #A1A1AA;
-  line-height: 1.45;
-}
-
-.yt-signin-success-done {
-  margin-top: 10px;
-  min-width: 112px;
-  height: 36px;
-  padding: 0 24px;
-  border: none;
-  border-radius: 999px;
-  background: #FFFFFF;
-  color: #000000;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: opacity 0.14s ease, transform 0.14s ease;
-}
-
-.yt-signin-success-done:hover {
-  opacity: 0.9;
-}
-
-.yt-signin-success-done:active {
-  transform: scale(0.97);
-}
-
-.yt-signin-success-done:focus-visible {
-  outline: 2px solid #FFFFFF;
-  outline-offset: 2px;
-}
-
-@keyframes ytModalPopIn {
-  from {
-    opacity: 0;
-    transform: scale(0.94);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes ytBadgePopIn {
-  from {
-    opacity: 0;
-    transform: scale(0.76);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes ytCheckDraw {
-  from {
-    stroke-dashoffset: 28;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .yt-signin-success-card,
-  .yt-signin-success-badge,
-  .yt-signin-success-check path {
-    animation: none;
   }
 }

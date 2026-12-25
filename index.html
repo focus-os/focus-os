@@ -350,7 +350,6 @@
           <div class="audio-stream-error-box hidden" id="audio-stream-error-box">
             <div class="audio-stream-error-text" id="audio-stream-error"></div>
             <div class="audio-stream-error-actions">
-              <button type="button" class="obs-btn obs-btn-xs hidden" id="audio-stream-signin-fix">Sign in to Fix</button>
               <button type="button" class="obs-btn obs-btn-xs" id="audio-stream-retry">Retry</button>
             </div>
           </div>
@@ -713,22 +712,6 @@
             <div class="settings-row">
               <div class="embedded-tag-preview" id="set-tags-preview"></div>
               <button type="button" class="set-obs-btn" id="btn-edit-tags-settings">Edit</button>
-            </div>
-          </div>
-
-          <div class="hidden" id="set-yt-auth-section">
-            <div class="settings-card-label">YOUTUBE ACCOUNT (OPTIONAL)</div>
-            <div class="settings-card">
-              <div class="settings-row">
-                <div class="settings-row-info">
-                  <div class="settings-key">YouTube Account · <span id="set-yt-auth-status">Not signed in</span></div>
-                  <div class="settings-sub">Helps bypass YouTube bot checks without a VPN.</div>
-                </div>
-                <div class="row-actions">
-                  <button type="button" class="set-obs-btn" id="btn-yt-signin">Sign in</button>
-                  <button type="button" class="set-obs-btn set-obs-btn-danger hidden" id="btn-yt-signout">Sign out</button>
-                </div>
-              </div>
             </div>
           </div>
         </section>
@@ -1109,20 +1092,6 @@
           <button type="button" class="obs-btn obs-btn-xs obs-btn-primary" id="tr-btn-save">Save</button>
         </div>
       </div>
-    </div>
-  </div>
-
-  <!-- MODAL: YOUTUBE SIGN-IN CONFIRMATION -->
-  <div class="modal-backdrop yt-signin-success-backdrop hidden" id="yt-signin-success-modal" role="dialog" aria-modal="true" aria-labelledby="yt-signin-success-title">
-    <div class="yt-signin-success-card">
-      <div class="yt-signin-success-badge" aria-hidden="true">
-        <svg class="yt-signin-success-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M5 12.5l4.5 4.5L19 7.5"></path>
-        </svg>
-      </div>
-      <h2 class="yt-signin-success-title" id="yt-signin-success-title">Signed in to YouTube</h2>
-      <p class="yt-signin-success-sub">Session saved on-device · Bot checks bypassed</p>
-      <button type="button" class="yt-signin-success-done" id="yt-signin-success-done">Done</button>
     </div>
   </div>
 
