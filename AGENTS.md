@@ -19,6 +19,7 @@ Never open or search these unless explicitly told by the user:
 2. Do NOT run Gradle, Capacitor sync, APK builds, or full production builds unless explicitly requested.
 3. Pipe or trim noisy command output so only error lines are shown.
 4. **2-Strike Stop Rule:** If a fix or check fails twice, STOP immediately and report the exact error instead of retrying in a loop.
+5. For any `[LARGE]` file, never read the whole file—use the line ranges from `REPO_MAP.md` (or search for a symbol first) and read only the narrow slice needed.
 
 ## Core Invariants
 
