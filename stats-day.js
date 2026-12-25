@@ -278,18 +278,29 @@ window.FocusStatsDay = (() => {
     `;
   }
 
+  function getEffectiveSec(s) {
+    if (typeof s.effectiveSec === 'number') return s.effectiveSec;
+    const rawSec = typeof s.durationSec === 'number' ? s.durationSec : Math.round((s.durationMs || 0) / 1000);
+    const depth = typeof s.focusDepth === 'number' ? s.focusDepth : 1;
+    return Math.round(rawSec * depth);
+  }
+
   function renderSummaryHtml(appState, daySessions, winStart, winEnd, todayKey) {
     const resetH = appState.settings.dayResetHour;
+    const showEffective = appState.settings.enableEffectiveHours !== false;
     const { y, m, d } = parseKey(ctx.selectedDateKey);
     const dateObj = new Date(y, m - 1, d);
     const titleStr = `${DAY_NAMES[dateObj.getDay()]}, ${MONTH_NAMES[m - 1]} ${d}`;
 
     let totalMs = 0;
+    let totalEffMs = 0;
     let maxFocusMs = 0;
     for (const s of daySessions) {
       totalMs += s.durationMs;
+      if (showEffective) totalEffMs += getEffectiveSec(s) * 1000;
       if (s.durationMs > maxFocusMs) maxFocusMs = s.durationMs;
     }
+    const effPct = totalMs > 0 ? Math.round((totalEffMs / totalMs) * 100) : 100;
 
     const startLabel = daySessions.length ? fmtClock(daySessions[0].startTime) : '—';
     const endLabel = daySessions.length ? fmtClock(daySessions[daySessions.length - 1].endTime) : '—';
@@ -374,6 +385,7 @@ window.FocusStatsDay = (() => {
           <div class="sum-metric">
             <div class="sum-label">Total study time</div>
             <div class="sum-val tabular">${fmtHMS(totalMs)}</div>
+            ${showEffective && totalMs > 0 ? `<div class="sum-eff-sub tabular">Effective ${fmtHM(totalEffMs)} · ${effPct}%</div>` : ''}
           </div>
           <div class="sum-metric">
             <div class="sum-label">Max focus time</div>
@@ -694,6 +706,13 @@ window.FocusStatsDay = (() => {
       if (it.kind === 'session') {
         const subj = subjMap[it.subjectId];
         const color = appState.settings.monochrome ? '#FFFFFF' : (subj?.color || '#FFFFFF');
+        const showEffective = appState.settings.enableEffectiveHours !== false;
+        const depthBadge = showEffective && typeof it.focusDepth === 'number'
+          ? `<span class="tl-depth-badge tabular">${Math.round(it.focusDepth * 100)}%</span>`
+          : '';
+        const outputLine = showEffective && it.outputLabel
+          ? `<span class="tl-output-label">${escapeHtml(it.outputLabel)}</span>`
+          : '';
         rows.push(`
           <div class="tl-entry-row">
             <span class="tl-time-col tabular">${fmtClock(it.startTime)}</span>
@@ -701,8 +720,8 @@ window.FocusStatsDay = (() => {
               <div class="tl-card-left">
                 <span class="tl-vbar" style="background:${color}"></span>
                 <div>
-                  <div class="tl-subj">${escapeHtml(subj ? subj.name : 'Study')}</div>
-                  <div class="tl-dur tabular">${fmtDurCompact(it.durationMs)}</div>
+                  <div class="tl-subj">${escapeHtml(subj ? subj.name : 'Study')}${depthBadge}</div>
+                  <div class="tl-dur tabular">${fmtDurCompact(it.durationMs)}${outputLine}</div>
                   <div class="tl-span tabular">${fmtClock(it.startTime)} – ${fmtClock(it.endTime)}</div>
                   ${it.note ? `<div class="tl-note">${escapeHtml(it.note)}</div>` : ''}
                 </div>

@@ -853,5 +853,251 @@ window.FocusStatsExtra = (() => {
     }, 'image/png');
   }
 
-  return { renderTrend, renderCompare, exportDailyCardPng };
+  // ==================== PERSONAL PEAK HOURS ENGINE ====================
+  let peakRange = '30d'; // '30d' | 'all'
+
+  function fmtHourHH(h) {
+    return `${String(((h % 24) + 24) % 24).padStart(2, '0')}:00`;
+  }
+
+  function computePeakHours(appState, range) {
+    const resetH = Number(appState.settings.dayResetHour) || 0;
+    const useEff = appState.settings.enableEffectiveHours !== false;
+    const now = Date.now();
+    const cutoff = range === '30d' ? now - 30 * 86400000 : 0;
+
+    const buckets = Array.from({ length: 24 }, (_, i) => ({
+      hour: (resetH + i) % 24,
+      slotIdx: i,
+      rawSec: 0,
+      effectiveSec: 0,
+      sessionCount: 0,
+      avgDepthPct: 100
+    }));
+    const studyDays = new Set();
+
+    const sessions = [...(appState.sessions || [])];
+    if (appState.running && appState.running.pomoPhase !== 'break') {
+      sessions.push({
+        startTime: appState.running.startTime,
+        endTime: now,
+        focusDepth: 1
+      });
+    }
+
+    for (const s of sessions) {
+      if (!s || s.endTime <= s.startTime) continue;
+      const start = Math.max(s.startTime, cutoff);
+      const end = s.endTime;
+      if (end <= start) continue;
+
+      const depth = typeof s.focusDepth === 'number'
+        ? s.focusDepth
+        : (typeof s.effectiveSec === 'number' && s.durationSec > 0 ? s.effectiveSec / s.durationSec : 1);
+
+      const dayKey = FocusDB.getStudyDateKey(start, resetH);
+      studyDays.add(dayKey);
+
+      const touched = new Set();
+      let cur = start;
+      while (cur < end) {
+        const d = new Date(cur);
+        const clockH = d.getHours();
+        const nextHour = new Date(d.getFullYear(), d.getMonth(), d.getDate(), clockH + 1, 0, 0, 0).getTime();
+        const stepEnd = Math.min(end, nextHour);
+        const sec = (stepEnd - cur) / 1000;
+        if (sec > 0) {
+          const slotIdx = (clockH - resetH + 24) % 24;
+          buckets[slotIdx].rawSec += sec;
+          buckets[slotIdx].effectiveSec += sec * depth;
+          touched.add(slotIdx);
+          studyDays.add(FocusDB.getStudyDateKey(cur, resetH));
+        }
+        cur = stepEnd;
+      }
+      touched.forEach((idx) => { buckets[idx].sessionCount += 1; });
+    }
+
+    for (const b of buckets) {
+      b.avgDepthPct = b.rawSec > 0 ? Math.round((b.effectiveSec / b.rawSec) * 100) : 0;
+    }
+
+    const activeBuckets = buckets.filter((b) => b.rawSec >= 60);
+    const totalSec = buckets.reduce((a, b) => a + (useEff ? b.effectiveSec : b.rawSec), 0);
+
+    // Find best 3-hour contiguous window (or 2-hour if fewer active hours)
+    const winSize = activeBuckets.length >= 3 ? 3 : 2;
+    let peak = null;
+    for (let i = 0; i <= 24 - winSize; i++) {
+      let rawSum = 0, effSum = 0;
+      for (let j = 0; j < winSize; j++) {
+        rawSum += buckets[i + j].rawSec;
+        effSum += buckets[i + j].effectiveSec;
+      }
+      if (rawSum <= 0) continue;
+      const depthRatio = effSum / rawSum;
+      const score = useEff ? effSum * (0.7 + 0.3 * depthRatio) : rawSum;
+      if (!peak || score > peak.score) {
+        peak = {
+          startIdx: i,
+          endIdx: i + winSize - 1,
+          startHour: buckets[i].hour,
+          endHour: (buckets[i + winSize - 1].hour + 1) % 24,
+          rawSec: rawSum,
+          effSec: effSum,
+          avgDepthPct: Math.round(depthRatio * 100),
+          score
+        };
+      }
+    }
+
+    // Find slump window (lowest active 2-hour block with >= 5m total, distinct from peak)
+    let slump = null;
+    const minSlumpSec = Math.max(300, totalSec * 0.02);
+    for (let i = 0; i <= 22; i++) {
+      if (peak && i >= peak.startIdx && i <= peak.endIdx) continue;
+      const rawSum = buckets[i].rawSec + buckets[i + 1].rawSec;
+      const effSum = buckets[i].effectiveSec + buckets[i + 1].effectiveSec;
+      if (rawSum < minSlumpSec) continue;
+      const score = useEff ? effSum : rawSum;
+      if (!slump || score < slump.score) {
+        slump = {
+          startIdx: i,
+          endIdx: i + 1,
+          startHour: buckets[i].hour,
+          endHour: (buckets[i + 1].hour + 1) % 24,
+          rawSec: rawSum,
+          effSec: effSum,
+          avgDepthPct: Math.round((effSum / rawSum) * 100),
+          score
+        };
+      }
+    }
+
+    let slumpDropPct = 0;
+    if (peak && slump) {
+      const peakPerHr = (useEff ? peak.effSec : peak.rawSec) / winSize;
+      const slumpPerHr = (useEff ? slump.effSec : slump.rawSec) / 2;
+      if (peakPerHr > 0) slumpDropPct = Math.round(((peakPerHr - slumpPerHr) / peakPerHr) * 100);
+    }
+
+    return {
+      buckets,
+      dayCount: studyDays.size,
+      useEff,
+      peak,
+      slump,
+      slumpDropPct
+    };
+  }
+
+  function renderPeakHours(container, appState) {
+    if (!container || !appState || appState.settings.enablePeakHours === false) {
+      if (container) container.innerHTML = '';
+      return;
+    }
+
+    const data = computePeakHours(appState, peakRange);
+    const mono = Boolean(appState.settings.monochrome);
+    const peakColor = mono ? '#FFFFFF' : '#FF6B00';
+
+    const headerHtml = `
+      <div class="peak-header-row">
+        <div>
+          <div class="panel-title" style="margin:0">Peak Focus</div>
+          <div class="muted-xs">${peakRange === '30d' ? 'Last 30 days' : 'All time'} · 24h distribution</div>
+        </div>
+        <div class="peak-range-toggle" role="tablist" aria-label="Peak hours range">
+          <button type="button" class="peak-range-btn ${peakRange === '30d' ? 'active' : ''}" data-peak-range="30d">30D</button>
+          <button type="button" class="peak-range-btn ${peakRange === 'all' ? 'active' : ''}" data-peak-range="all">All Time</button>
+        </div>
+      </div>
+    `;
+
+    if (data.dayCount < 3 || !data.peak) {
+      container.innerHTML = `
+        <div class="hairline-panel peak-panel">
+          ${headerHtml}
+          <div class="peak-cold-start">
+            <div class="muted-xs">Log 3+ study days to unlock your Personal Peak Window</div>
+            <div class="peak-cold-count tabular">${data.dayCount}/3 days logged</div>
+            <div class="hairline-track"><div class="hairline-fill" style="width:${Math.min(100, (data.dayCount / 3) * 100).toFixed(0)}%"></div></div>
+          </div>
+        </div>
+      `;
+    } else {
+      const maxVal = Math.max(60, ...data.buckets.map((b) => (data.useEff ? b.effectiveSec : b.rawSec)));
+      const W = 360, H = 96, padT = 8, padB = 18, plotH = H - padT - padB;
+      const barW = W / 24;
+
+      const barsSvg = data.buckets.map((b, i) => {
+        const val = data.useEff ? b.effectiveSec : b.rawSec;
+        const bh = val > 0 ? Math.max(2, (val / maxVal) * plotH) : 1;
+        const x = (i * barW + 3).toFixed(1);
+        const y = (padT + plotH - bh).toFixed(1);
+        const inPeak = i >= data.peak.startIdx && i <= data.peak.endIdx;
+        const fill = val <= 0 ? 'rgba(255,255,255,0.08)' : (inPeak ? peakColor : 'rgba(255,255,255,0.28)');
+        const hrs = (val / 3600).toFixed(1);
+        const msg = data.useEff
+          ? `${fmtHourHH(b.hour)} · ${hrs}h effective · ${b.avgDepthPct}% depth`
+          : `${fmtHourHH(b.hour)} · ${hrs}h studied`;
+        return `<rect class="peak-bar" x="${x}" y="${y}" width="${(barW - 6).toFixed(1)}" height="${bh.toFixed(1)}" fill="${fill}" data-peak-msg="${msg}" tabindex="0"/>`;
+      }).join('');
+
+      const axisLabels = [0, 6, 12, 18, 23].map((i) => {
+        const x = (i * barW + barW / 2).toFixed(1);
+        return `<text x="${x}" y="${H - 4}" text-anchor="middle" fill="#8A8A93" font-size="8.5">${fmtHourHH(data.buckets[i].hour).slice(0, 2)}</text>`;
+      }).join('');
+
+      const peakLabel = data.useEff
+        ? `${fmtHourHH(data.peak.startHour)}–${fmtHourHH(data.peak.endHour)} · ${data.peak.avgDepthPct}% avg depth`
+        : `${fmtHourHH(data.peak.startHour)}–${fmtHourHH(data.peak.endHour)} · ${(data.peak.rawSec / 3600).toFixed(1)}h`;
+
+      const slumpHtml = data.slump ? `
+        <div class="peak-stat-card">
+          <div class="sum-label">Slump Window</div>
+          <div class="peak-stat-val tabular">${fmtHourHH(data.slump.startHour)}–${fmtHourHH(data.slump.endHour)} · -${data.slumpDropPct}% vs peak</div>
+        </div>
+      ` : '';
+
+      container.innerHTML = `
+        <div class="hairline-panel peak-panel">
+          ${headerHtml}
+          <div class="peak-stats-grid">
+            <div class="peak-stat-card">
+              <div class="sum-label">Peak Window</div>
+              <div class="peak-stat-val tabular" style="color:${peakColor}">${peakLabel}</div>
+            </div>
+            ${slumpHtml}
+          </div>
+          <div class="peak-svg-wrap">
+            <svg viewBox="0 0 ${W} ${H}" class="peak-svg" role="img" aria-label="24-hour focus distribution">
+              ${barsSvg}
+              ${axisLabels}
+            </svg>
+          </div>
+          <div class="peak-readout muted-xs tabular" id="peak-readout">Tap any hour bar to inspect</div>
+        </div>
+      `;
+
+      const readout = container.querySelector('#peak-readout');
+      container.querySelectorAll('.peak-bar').forEach((bar) => {
+        const show = () => {
+          if (readout) readout.textContent = bar.dataset.peakMsg || '';
+        };
+        bar.addEventListener('click', show);
+        bar.addEventListener('mouseenter', show);
+        bar.addEventListener('focus', show);
+      });
+    }
+
+    container.querySelectorAll('[data-peak-range]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        peakRange = btn.dataset.peakRange === 'all' ? 'all' : '30d';
+        renderPeakHours(container, appState);
+      });
+    });
+  }
+
+  return { renderTrend, renderCompare, exportDailyCardPng, renderPeakHours };
 })();

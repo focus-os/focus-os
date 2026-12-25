@@ -117,6 +117,8 @@ window.FocusStatsMacro = (() => {
         map[key] = {
           key,
           totalMs: 0,
+          effectiveMs: 0,
+          hasSubDepth: false,
           bySubj: {},
           firstStartMs: null,
           lastEndMs: null,
@@ -142,6 +144,10 @@ window.FocusStatsMacro = (() => {
     for (const s of allSessions) {
       if (subjectFilter !== 'all' && s.subjectId !== subjectFilter) continue;
       if (s.endTime <= s.startTime) continue;
+      const depth = typeof s.focusDepth === 'number'
+        ? s.focusDepth
+        : (typeof s.effectiveSec === 'number' && s.durationSec > 0 ? s.effectiveSec / s.durationSec : 1);
+      const isSubDepth = depth < 0.999;
       let cursor = s.startTime;
       while (cursor < s.endTime) {
         const key = FocusDB.getStudyDateKey(cursor, resetH);
@@ -151,6 +157,8 @@ window.FocusStatsMacro = (() => {
         if (dur > 0) {
           const rec = ensure(key);
           rec.totalMs += dur;
+          rec.effectiveMs += dur * depth;
+          if (isSubDepth) rec.hasSubDepth = true;
           rec.bySubj[s.subjectId] = (rec.bySubj[s.subjectId] || 0) + dur;
           if (rec.firstStartMs === null || cursor < rec.firstStartMs) {
             rec.firstStartMs = cursor;
@@ -196,7 +204,7 @@ window.FocusStatsMacro = (() => {
 
   function getEmptyRec(key) {
     return {
-      key, totalMs: 0, bySubj: {}, firstStartMs: null, lastEndMs: null,
+      key, totalMs: 0, effectiveMs: 0, hasSubDepth: false, bySubj: {}, firstStartMs: null, lastEndMs: null,
       firstOffH: null, lastOffH: null, breakMs: 0, breakByTag: {},
       hourlyMs: new Array(24).fill(0)
     };
@@ -717,18 +725,27 @@ window.FocusStatsMacro = (() => {
 
   // 8. Summary + Cumulative Step-Area Comparison (shared by Week & Month, 90-deg staircase + custom accent)
   function renderMacroSummaryPanel(headerTitle, selRecs, compRecs, selLegend, compLegend, upToIdx, upToLabel, axisLabels, appState) {
+    const showEffFeature = appState.settings.enableEffectiveHours !== false;
     const totalMs = selRecs.reduce((a, r) => a + r.totalMs, 0);
+    const totalEffMs = showEffFeature ? selRecs.reduce((a, r) => a + (typeof r.effectiveMs === 'number' ? r.effectiveMs : r.totalMs), 0) : totalMs;
+    const effPct = totalMs > 0 ? Math.round((totalEffMs / totalMs) * 100) : 100;
+    const hasSubDepth = showEffFeature && selRecs.some((r) => r.hasSubDepth);
+    const dualOn = showEffFeature && (ctx.showEffectiveDual === null || ctx.showEffectiveDual === undefined ? hasSubDepth : Boolean(ctx.showEffectiveDual));
+
     const activeDays = selRecs.filter((r) => r.totalMs > 0).length;
     const avgMs = activeDays > 0 ? totalMs / activeDays : 0;
 
     const n = selRecs.length;
     const selCum = [];
+    const selEffCum = [];
     const compCum = [];
-    let sAcc = 0, cAcc = 0;
+    let sAcc = 0, eAcc = 0, cAcc = 0;
     for (let i = 0; i < n; i++) {
       sAcc += selRecs[i].totalMs;
+      eAcc += (typeof selRecs[i].effectiveMs === 'number' ? selRecs[i].effectiveMs : selRecs[i].totalMs);
       cAcc += (compRecs[i]?.totalMs || 0);
       selCum.push(sAcc);
+      selEffCum.push(eAcc);
       compCum.push(cAcc);
     }
 
@@ -745,6 +762,19 @@ window.FocusStatsMacro = (() => {
       areaD += ` L ${x1} ${py} L ${x2} ${py}`;
     }
     areaD += ' L 100 100 Z';
+
+    let rawLineD = '';
+    let effLineD = '';
+    if (dualOn) {
+      for (let i = 0; i < n; i++) {
+        const x1 = (i * stepW).toFixed(3);
+        const x2 = ((i + 1) * stepW).toFixed(3);
+        const pyR = (100 - yPct(selCum[i])).toFixed(2);
+        const pyE = (100 - yPct(selEffCum[i])).toFixed(2);
+        rawLineD += (i === 0 ? `M ${x1} ${pyR}` : ` L ${x1} ${pyR}`) + ` L ${x2} ${pyR}`;
+        effLineD += (i === 0 ? `M ${x1} ${pyE}` : ` L ${x1} ${pyE}`) + ` L ${x2} ${pyE}`;
+      }
+    }
 
     const cLim = Math.min(n, Math.max(1, upToIdx + 1));
     let lineD = '';
@@ -766,11 +796,15 @@ window.FocusStatsMacro = (() => {
 
     return `
       <div class="hairline-panel">
-        <div class="summary-date-title">${headerTitle}</div>
+        <div class="macro-panel-head-row">
+          <div class="summary-date-title">${headerTitle}</div>
+          ${showEffFeature ? `<button type="button" class="macro-dual-pill ${dualOn ? 'active' : ''}" data-toggle-dual="1" aria-pressed="${dualOn}">Raw · Effective</button>` : ''}
+        </div>
         <div class="summary-metrics-grid" style="margin-bottom:16px">
           <div class="sum-metric">
             <div class="sum-label">Total time</div>
             <div class="sum-val tabular">${fmtHMS(totalMs)}</div>
+            ${showEffFeature && totalMs > 0 ? `<div class="sum-eff-sub tabular">Effective ${fmtHM(totalEffMs)} · ${effPct}%</div>` : ''}
           </div>
           <div class="sum-metric">
             <div class="sum-label">Daily average</div>
@@ -782,21 +816,35 @@ window.FocusStatsMacro = (() => {
             <div class="step-upto">Up to ${upToLabel}</div>
             <div class="step-delta tabular">${sign}${fmtHMS(Math.abs(deltaMs))}</div>
             <div class="step-legend">
-              <div class="step-leg-row"><span>${compLegend}</span><span class="leg-line-dot"></span></div>
-              <div class="step-leg-row"><span>${selLegend}</span><span class="leg-box"></span></div>
+              ${dualOn ? `
+                <div class="step-leg-row"><span>Effective</span><span class="leg-eff-line" style="background:${lineColor}"></span></div>
+                <div class="step-leg-row"><span>Raw</span><span class="leg-raw-dash"></span></div>
+              ` : `
+                <div class="step-leg-row"><span>${compLegend}</span><span class="leg-line-dot"></span></div>
+                <div class="step-leg-row"><span>${selLegend}</span><span class="leg-box"></span></div>
+              `}
             </div>
           </div>
           <div class="step-svg-wrap">
             <div class="step-plot">
-              <svg viewBox="0 0 100 100" preserveAspectRatio="none" shape-rendering="crispEdges" class="step-bars-svg">
-                <path d="${areaD}" fill="#FFFFFF"/>
-              </svg>
-              <div class="step-baseline"></div>
-              <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="step-line-svg">
-                ${needsHalo ? `<path d="${lineD}" fill="none" stroke="#000000" stroke-width="6.5" stroke-linejoin="miter" stroke-linecap="square" vector-effect="non-scaling-stroke"/>` : ''}
-                <path d="${lineD}" fill="none" stroke="${lineColor}" stroke-width="3.2" stroke-linejoin="miter" stroke-linecap="butt" vector-effect="non-scaling-stroke"/>
-              </svg>
-              <span class="step-dot-ring" style="left:${dotX.toFixed(2)}%;bottom:${dotY.toFixed(2)}%"></span>
+              ${dualOn ? `
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="step-line-svg">
+                  <path d="${rawLineD}" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.5" stroke-dasharray="3,2.5" stroke-linejoin="miter" vector-effect="non-scaling-stroke"/>
+                  ${needsHalo ? `<path d="${effLineD}" fill="none" stroke="#000000" stroke-width="5.5" stroke-linejoin="miter" vector-effect="non-scaling-stroke"/>` : ''}
+                  <path d="${effLineD}" fill="none" stroke="${lineColor}" stroke-width="2.6" stroke-linejoin="miter" vector-effect="non-scaling-stroke"/>
+                </svg>
+                <div class="step-baseline"></div>
+              ` : `
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" shape-rendering="crispEdges" class="step-bars-svg">
+                  <path d="${areaD}" fill="#FFFFFF"/>
+                </svg>
+                <div class="step-baseline"></div>
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="step-line-svg">
+                  ${needsHalo ? `<path d="${lineD}" fill="none" stroke="#000000" stroke-width="6.5" stroke-linejoin="miter" stroke-linecap="square" vector-effect="non-scaling-stroke"/>` : ''}
+                  <path d="${lineD}" fill="none" stroke="${lineColor}" stroke-width="3.2" stroke-linejoin="miter" stroke-linecap="butt" vector-effect="non-scaling-stroke"/>
+                </svg>
+                <span class="step-dot-ring" style="left:${dotX.toFixed(2)}%;bottom:${dotY.toFixed(2)}%"></span>
+              `}
             </div>
             <div class="step-axis">
               ${axisLabels.map((l) => `<span>${l}</span>`).join('')}
@@ -915,6 +963,12 @@ window.FocusStatsMacro = (() => {
       ctx.showWeekBreakTags = !ctx.showWeekBreakTags;
       renderWeek(container, appState);
     });
+    container.querySelectorAll('[data-toggle-dual]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ctx.showEffectiveDual = !(btn.getAttribute('aria-pressed') === 'true');
+        renderWeek(container, appState);
+      });
+    });
     bindInspectHandlers(container);
   }
 
@@ -1011,6 +1065,12 @@ window.FocusStatsMacro = (() => {
     if (bt) bt.addEventListener('click', () => {
       ctx.showMonthBreakTags = !ctx.showMonthBreakTags;
       renderMonth(container, appState);
+    });
+    container.querySelectorAll('[data-toggle-dual]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ctx.showEffectiveDual = !(btn.getAttribute('aria-pressed') === 'true');
+        renderMonth(container, appState);
+      });
     });
     bindInspectHandlers(container);
   }

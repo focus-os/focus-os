@@ -541,6 +541,7 @@
     if (typeof state.settings.enableFlowtime !== 'boolean') state.settings.enableFlowtime = true;
     if (typeof state.settings.enableEffectiveHours !== 'boolean') state.settings.enableEffectiveHours = true;
     if (typeof state.settings.enableGhostMode !== 'boolean') state.settings.enableGhostMode = true;
+    if (typeof state.settings.enablePeakHours !== 'boolean') state.settings.enablePeakHours = true;
     if (![4, 5, 6].includes(Number(state.settings.flowtimeDivisor))) state.settings.flowtimeDivisor = 5;
     if (!['off', 'yesterday', 'best'].includes(state.settings.ghostMode)) state.settings.ghostMode = 'off';
     if (!state.running && typeof state.settings.timerMode === 'string') {
@@ -4991,6 +4992,12 @@
       window.FocusStatsMacro.renderPeriod(container, state);
     } else if (state.statsTab === 'trend' && window.FocusStatsExtra) {
       window.FocusStatsExtra.renderTrend(container, state);
+      if (state.settings.enablePeakHours !== false && typeof window.FocusStatsExtra.renderPeakHours === 'function') {
+        const peakHost = document.createElement('div');
+        peakHost.id = 'stats-peak-hours-host';
+        container.appendChild(peakHost);
+        window.FocusStatsExtra.renderPeakHours(peakHost, state);
+      }
     } else if (state.statsTab === 'compare' && window.FocusStatsExtra) {
       window.FocusStatsExtra.renderCompare(container, state);
     }
@@ -5414,6 +5421,7 @@
     const flowOn = state.settings.enableFlowtime !== false;
     const effOn = state.settings.enableEffectiveHours !== false;
     const ghostOn = state.settings.enableGhostMode !== false;
+    const peakOn = state.settings.enablePeakHours !== false;
     const flowToggle = $('set-toggle-flowtime');
     if (flowToggle) flowToggle.setAttribute('aria-checked', String(flowOn));
     const flowRatioRow = $('set-flowtime-ratio-row');
@@ -5424,6 +5432,8 @@
     if (effToggle) effToggle.setAttribute('aria-checked', String(effOn));
     const ghostToggle = $('set-toggle-ghost');
     if (ghostToggle) ghostToggle.setAttribute('aria-checked', String(ghostOn));
+    const peakToggle = $('set-toggle-peak');
+    if (peakToggle) peakToggle.setAttribute('aria-checked', String(peakOn));
     refreshDndStatusUi();
     $('set-storage-status').textContent = fmtBackupAge(state.settings.lastBackupAt);
 
@@ -7060,6 +7070,7 @@
         renderSettings();
         const toastChips = $('toast-depth-chips');
         if (toastChips) toastChips.classList.toggle('hidden', state.settings.enableEffectiveHours === false);
+        if (state.view === 'stats') renderStats();
       });
     }
     const setGhostToggle = $('set-toggle-ghost');
@@ -7070,6 +7081,15 @@
         recomputeGhostCache();
         renderSettings();
         renderTimerStatic();
+      });
+    }
+    const setPeakToggle = $('set-toggle-peak');
+    if (setPeakToggle) {
+      setPeakToggle.addEventListener('click', async () => {
+        state.settings.enablePeakHours = state.settings.enablePeakHours === false;
+        await FocusDB.saveSettings(state.settings);
+        renderSettings();
+        if (state.view === 'stats') renderStats();
       });
     }
     const setDndBtn = $('set-auto-dnd');

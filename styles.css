@@ -7525,3 +7525,140 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
   margin-top: 12px;
 }
 
+
+/* ==================== EFFECTIVE HOURS & PERSONAL PEAK HOURS ==================== */
+.sum-eff-sub {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.58);
+  letter-spacing: 0.01em;
+}
+.tl-depth-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 4px;
+  font-size: 9.5px;
+  color: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 2px;
+  vertical-align: middle;
+}
+.tl-output-label {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.55);
+}
+.macro-panel-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.macro-panel-head-row .summary-date-title {
+  margin-bottom: 0;
+}
+.macro-dual-pill {
+  padding: 3px 8px;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.62);
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.macro-dual-pill.active {
+  color: #000000;
+  background: #FFFFFF;
+  border-color: #FFFFFF;
+}
+.leg-eff-line {
+  display: inline-block;
+  width: 12px;
+  height: 2px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.leg-raw-dash {
+  display: inline-block;
+  width: 12px;
+  height: 0;
+  margin-left: 6px;
+  border-top: 1.5px dashed rgba(255, 255, 255, 0.35);
+  vertical-align: middle;
+}
+
+.peak-panel {
+  margin-top: 12px;
+}
+.peak-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.peak-range-toggle {
+  display: inline-flex;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.peak-range-btn {
+  padding: 3px 8px;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.62);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.peak-range-btn.active {
+  color: #000000;
+  background: #FFFFFF;
+}
+.peak-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.peak-stat-card {
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 2px;
+}
+.peak-stat-val {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #FFFFFF;
+}
+.peak-svg-wrap {
+  width: 100%;
+  overflow: hidden;
+}
+.peak-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.peak-bar {
+  cursor: pointer;
+}
+.peak-readout {
+  margin-top: 6px;
+  min-height: 15px;
+  font-size: 10.5px;
+}
+.peak-cold-start {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0 4px;
+}
+.peak-cold-count {
+  font-size: 11px;
+  color: #FFFFFF;
+}
