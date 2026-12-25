@@ -1,0 +1,40 @@
+name: Update Repo Map
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'REPO_MAP.md'
+
+permissions:
+  contents: write
+
+jobs:
+  update-repo-map:
+    name: Regenerate REPO_MAP.md
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Generate REPO_MAP.md
+        run: node scripts/generate-repo-map.mjs
+
+      - name: Commit and push if changed
+        run: |
+          if [ -n "$(git status --porcelain REPO_MAP.md)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add REPO_MAP.md
+            git commit -m "chore: update REPO_MAP.md [skip ci]"
+            git push origin main
+          else
+            echo "REPO_MAP.md is already up to date."
+          fi
