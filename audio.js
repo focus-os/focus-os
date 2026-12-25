@@ -97,80 +97,31 @@ window.FocusAudio = (() => {
     }
   ];
 
-  // Curated direct HTTPS Icecast/MP3 internet radio stations (zero chapters, ad-free live focus audio)
-  const RADIO_STATIONS = [
-    {
-      id: 'radio_somafm_groovesalad',
-      name: 'SomaFM — Groove Salad',
-      uploader: 'SomaFM',
-      sub: 'Chill ambient downtempo · Live Radio',
-      url: 'https://ice1.somafm.com/groovesalad-128-mp3',
-      isLive: true,
-      isDirectStream: true
-    },
-    {
-      id: 'radio_somafm_dronezone',
-      name: 'SomaFM — Drone Zone',
-      uploader: 'SomaFM',
-      sub: 'Deep space study ambient · Live Radio',
-      url: 'https://ice1.somafm.com/dronezone-128-mp3',
-      isLive: true,
-      isDirectStream: true
-    },
-    {
-      id: 'radio_somafm_deepspaceone',
-      name: 'SomaFM — Deep Space One',
-      uploader: 'SomaFM',
-      sub: 'Deep ambient electronic · Live Radio',
-      url: 'https://ice1.somafm.com/deepspaceone-128-mp3',
-      isLive: true,
-      isDirectStream: true
-    },
-    {
-      id: 'radio_somafm_lush',
-      name: 'SomaFM — Lush',
-      uploader: 'SomaFM',
-      sub: 'Mellow chillout · Live Radio',
-      url: 'https://ice1.somafm.com/lush-128-mp3',
-      isLive: true,
-      isDirectStream: true
-    },
-    {
-      id: 'radio_somafm_spacestation',
-      name: 'SomaFM — Space Station',
-      uploader: 'SomaFM',
-      sub: 'Mid-tempo ambient electronica · Live Radio',
-      url: 'https://ice1.somafm.com/spacestation-128-mp3',
-      isLive: true,
-      isDirectStream: true
-    },
-    {
-      id: 'radio_nightride_chillsynth',
-      name: 'Nightride FM — Chillsynth',
-      uploader: 'Nightride FM',
-      sub: 'Late-night chill synthwave · Live Radio',
-      url: 'https://stream.nightride.fm/chillsynth.mp3',
-      isLive: true,
-      isDirectStream: true
-    },
-    {
-      id: 'radio_nightwave_plaza',
-      name: 'Nightwave Plaza',
-      uploader: 'Nightwave Plaza',
-      sub: '24/7 vaporwave & lofi radio · Live Radio',
-      url: 'https://radio.plaza.one/mp3',
-      isLive: true,
-      isDirectStream: true
-    },
-    {
-      id: 'radio_paradise_mellow',
-      name: 'Radio Paradise — Mellow Mix',
-      uploader: 'Radio Paradise',
-      sub: 'Calm mellow focus · Live Radio',
-      url: 'https://stream.radioparadise.com/mellow-192',
-      isLive: true,
-      isDirectStream: true
-    }
+  // Official public Audius REST API (no API key required)
+  const AUDIUS_API_BASE = 'https://api.audius.co/v1';
+  const AUDIUS_APP_NAME = 'FocusOS';
+
+  // Legacy passive internet radio stations removed — pruned from savedStreams/playlists on startup
+  const REMOVED_RADIO_IDS = [
+    'radio_somafm_groovesalad',
+    'radio_somafm_dronezone',
+    'radio_somafm_deepspaceone',
+    'radio_somafm_lush',
+    'radio_somafm_spacestation',
+    'radio_nightride_chillsynth',
+    'radio_nightwave_plaza',
+    'radio_paradise_mellow'
+  ];
+
+  const REMOVED_RADIO_URLS = [
+    'https://ice1.somafm.com/groovesalad-128-mp3',
+    'https://ice1.somafm.com/dronezone-128-mp3',
+    'https://ice1.somafm.com/deepspaceone-128-mp3',
+    'https://ice1.somafm.com/lush-128-mp3',
+    'https://ice1.somafm.com/spacestation-128-mp3',
+    'https://stream.nightride.fm/chillsynth.mp3',
+    'https://radio.plaza.one/mp3',
+    'https://stream.radioparadise.com/mellow-192'
   ];
 
   // Valid 100ms silent 16-bit PCM WAV (8000 Hz mono) for reliable Android gesture unlock
@@ -250,6 +201,7 @@ window.FocusAudio = (() => {
     url: '',
     isLive: false,
     isDirectStream: false,
+    source: '',
     nativeEngine: false,
     playerState: -1, // YT.PlayerState: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
     currentTime: 0,
@@ -339,7 +291,7 @@ window.FocusAudio = (() => {
       ytState.loading = false;
       ytState.playerState = -1;
       ytState.errorCode = 'DIRECT_STREAM_ERROR';
-      ytState.error = 'Could not play radio stream — check connection or tap Retry.';
+      ytState.error = 'Could not play audio stream — check connection or tap Retry.';
       notify();
     });
     directStreamEl = a;
@@ -670,7 +622,7 @@ window.FocusAudio = (() => {
     };
   }
 
-  // ---------- YOUTUBE / YOUTUBE MUSIC / DIRECT RADIO URL PARSER + TRACKLIST PARSER ----------
+  // ---------- AUDIUS / SOUNDCLOUD / YOUTUBE / DIRECT AUDIO URL PARSER + TRACKLIST PARSER ----------
   function isDirectAudioUrl(raw) {
     const input = String(raw || '').trim();
     if (!input) return false;
@@ -685,11 +637,15 @@ window.FocusAudio = (() => {
     if (host === 'youtube.com' || host === 'music.youtube.com' || host === 'youtube-nocookie.com' || host === 'youtu.be') {
       return false;
     }
+    if (host === 'soundcloud.com' || host.endsWith('.soundcloud.com') || host === 'audius.co') {
+      return false;
+    }
     const pathAndQuery = `${u.pathname}${u.search}`.toLowerCase();
+    if (host === 'api.audius.co' && /\/v1\/tracks\/[^/]+\/stream/i.test(u.pathname)) return true;
     if (/\.(mp3|aac|m4a|ogg|oga|opus|flac|wav|m3u8)(\?|#|&|$)/i.test(pathAndQuery)) return true;
-    if (/(^|\.)(ice\d*|stream|radio|radioparadise|somafm|nightride|plaza\.one|shoutcast|icecast)(\.|$)/i.test(host)) return true;
-    if (/\/(stream|radio|listen|live|mp3|aac|mellow|groovesalad|dronezone|deepspaceone|lush|spacestation|chillsynth)(\/|$|-|\?)/i.test(pathAndQuery)) return true;
-    if (u.port && /\/;|\/stream|\/live|\/radio|\/listen/i.test(pathAndQuery)) return true;
+    if (/(^|\.)(ice\d*|stream|shoutcast|icecast)(\.|$)/i.test(host)) return true;
+    if (/\/(stream|listen|live|mp3|aac)(\/|$|-|\?)/i.test(pathAndQuery)) return true;
+    if (u.port && /\/;|\/stream|\/live|\/listen/i.test(pathAndQuery)) return true;
     return false;
   }
 
@@ -701,6 +657,7 @@ window.FocusAudio = (() => {
     if (/^[A-Za-z0-9_-]{11}$/.test(input)) {
       return {
         label: 'YouTube Stream',
+        source: 'youtube',
         videoId: input,
         playlistId: null,
         channelId: null,
@@ -720,6 +677,55 @@ window.FocusAudio = (() => {
     const host = u.hostname.replace(/^www\./i, '').replace(/^m\./i, '').toLowerCase();
     const isYt = host === 'youtube.com' || host === 'music.youtube.com' || host === 'youtube-nocookie.com' || host === 'youtu.be';
     if (!isYt) {
+      if ((u.protocol === 'https:' || u.protocol === 'http:') && (host === 'soundcloud.com' || host.endsWith('.soundcloud.com'))) {
+        const seg = (u.pathname.split('/').filter(Boolean).pop() || '')
+          .replace(/[-_]+/g, ' ')
+          .trim();
+        const label = seg ? `${seg}` : 'SoundCloud Track';
+        return {
+          label,
+          title: label,
+          uploader: 'SoundCloud',
+          source: 'soundcloud',
+          videoId: null,
+          playlistId: null,
+          channelId: null,
+          isLive: false,
+          isDirectStream: false,
+          url: u.href
+        };
+      }
+      if ((u.protocol === 'https:' || u.protocol === 'http:') && host === 'api.audius.co' && /\/v1\/tracks\/[^/]+\/stream/i.test(u.pathname)) {
+        return {
+          label: 'Audius Track',
+          title: 'Audius Track',
+          uploader: 'Audius',
+          source: 'audius',
+          videoId: null,
+          playlistId: null,
+          channelId: null,
+          isLive: false,
+          isDirectStream: true,
+          url: u.href
+        };
+      }
+      if ((u.protocol === 'https:' || u.protocol === 'http:') && (host === 'audius.co' || host.endsWith('.audius.co'))) {
+        const seg = (u.pathname.split('/').filter(Boolean).pop() || '')
+          .replace(/[-_]+/g, ' ')
+          .trim();
+        return {
+          label: seg || 'Audius Track',
+          title: seg || 'Audius Track',
+          uploader: 'Audius',
+          source: 'audius',
+          videoId: null,
+          playlistId: null,
+          channelId: null,
+          isLive: false,
+          isDirectStream: false,
+          url: u.href
+        };
+      }
       if ((u.protocol === 'https:' || u.protocol === 'http:') && isDirectAudioUrl(u.href)) {
         const cleanHost = host.replace(/^ice\d*\./i, '');
         const seg = (u.pathname.split('/').filter(Boolean).pop() || '')
@@ -728,11 +734,12 @@ window.FocusAudio = (() => {
           .trim();
         const label = seg ? `${cleanHost} — ${seg}` : cleanHost;
         const isStaticFile = /\.(mp3|aac|m4a|ogg|oga|opus|flac|wav)$/i.test(u.pathname)
-          && !/(^|\.)(ice\d*|stream|radio|plaza\.one|nightride|somafm|radioparadise)(\.|$)/i.test(host);
+          && !/(^|\.)(ice\d*|stream)(\.|$)/i.test(host);
         return {
           label,
           title: label,
           uploader: cleanHost,
+          source: 'direct',
           videoId: null,
           playlistId: null,
           channelId: null,
@@ -773,7 +780,8 @@ window.FocusAudio = (() => {
 
     if (channelId) {
       return {
-        label: 'YouTube Live Radio',
+        label: 'YouTube Live Stream',
+        source: 'youtube',
         videoId: null,
         playlistId: null,
         channelId,
@@ -784,6 +792,7 @@ window.FocusAudio = (() => {
     if (videoId && playlistId) {
       return {
         label: host === 'music.youtube.com' ? 'YouTube Music Playlist' : 'YouTube Playlist',
+        source: 'youtube',
         videoId,
         playlistId,
         channelId: null,
@@ -794,6 +803,7 @@ window.FocusAudio = (() => {
     if (videoId) {
       return {
         label: host === 'music.youtube.com' ? 'YouTube Music Stream' : 'YouTube Stream',
+        source: 'youtube',
         videoId,
         playlistId: null,
         channelId: null,
@@ -804,6 +814,7 @@ window.FocusAudio = (() => {
     if (playlistId) {
       return {
         label: host === 'music.youtube.com' ? 'YouTube Music Playlist' : 'YouTube Playlist',
+        source: 'youtube',
         videoId: null,
         playlistId,
         channelId: null,
@@ -901,6 +912,110 @@ window.FocusAudio = (() => {
     return Array.from(byTime.values()).sort((a, b) => a.timeSec - b.timeSec);
   }
 
+  // ---------- ON-DEMAND SEARCH: AUDIUS (WEB + ANDROID) & SOUNDCLOUD (ANDROID NATIVE) ----------
+  function mapAudiusTrack(t) {
+    if (!t || !t.id) return null;
+    const tid = String(t.id);
+    const artwork = (t.artwork && (t.artwork['480x480'] || t.artwork['150x150'] || t.artwork['1000x1000'])) || '';
+    const artist = (t.user && (t.user.name || t.user.handle)) || 'Audius Artist';
+    const duration = Math.max(0, Number(t.duration) || 0);
+    return {
+      id: `audius_${tid}`,
+      trackId: tid,
+      title: String(t.title || 'Untitled Track'),
+      artist: String(artist),
+      uploader: String(artist),
+      duration,
+      durationSec: duration,
+      artwork: String(artwork),
+      thumbnailUrl: String(artwork),
+      url: `${AUDIUS_API_BASE}/tracks/${encodeURIComponent(tid)}/stream?app_name=${encodeURIComponent(AUDIUS_APP_NAME)}`,
+      permalink: t.permalink ? `https://audius.co${t.permalink}` : '',
+      source: 'audius',
+      isLive: false,
+      isDirectStream: true
+    };
+  }
+
+  async function searchAudius(query, limit = 20) {
+    const q = String(query || '').trim();
+    if (!q) return [];
+    const capped = Math.max(1, Math.min(30, Number(limit) || 20));
+    const url = `${AUDIUS_API_BASE}/tracks/search?query=${encodeURIComponent(q)}&limit=${capped}&app_name=${encodeURIComponent(AUDIUS_APP_NAME)}`;
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`Audius search failed (HTTP ${res.status})`);
+    const json = await res.json();
+    const rows = Array.isArray(json && json.data) ? json.data : [];
+    return rows.map(mapAudiusTrack).filter(Boolean);
+  }
+
+  async function resolveAudiusUrl(rawUrl) {
+    const target = String(rawUrl || '').trim();
+    if (!target) return null;
+    if (/^https?:\/\/api\.audius\.co\/v1\/tracks\/[^/]+\/stream/i.test(target)) {
+      return {
+        label: 'Audius Track',
+        title: 'Audius Track',
+        artist: 'Audius',
+        uploader: 'Audius',
+        url: target,
+        source: 'audius',
+        isLive: false,
+        isDirectStream: true
+      };
+    }
+    const apiUrl = `${AUDIUS_API_BASE}/resolve?url=${encodeURIComponent(target)}&app_name=${encodeURIComponent(AUDIUS_APP_NAME)}`;
+    const res = await fetch(apiUrl, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`Could not resolve Audius link (HTTP ${res.status})`);
+    const json = await res.json();
+    const data = json && json.data;
+    const track = Array.isArray(data) ? data[0] : data;
+    const mapped = mapAudiusTrack(track);
+    if (!mapped) throw new Error('Audius link did not resolve to a playable track.');
+    return {
+      ...mapped,
+      label: mapped.title,
+      permalink: target
+    };
+  }
+
+  async function searchSoundCloud(query, limit = 15) {
+    const q = String(query || '').trim();
+    if (!q) return [];
+    const native = getNativeStreamPlugin();
+    if (!native || typeof native.searchSoundCloud !== 'function') {
+      const err = new Error('SoundCloud search requires the Android APK — use Audius on web');
+      err.code = 'NATIVE_REQUIRED';
+      throw err;
+    }
+    const res = await native.searchSoundCloud({
+      query: q,
+      limit: Math.max(1, Math.min(25, Number(limit) || 15))
+    });
+    const rows = Array.isArray(res && res.results) ? res.results : [];
+    return rows
+      .filter((t) => t && t.url)
+      .map((t) => {
+        const duration = Math.max(0, Number(t.duration) || 0);
+        const artwork = String(t.artwork || '');
+        const artist = String(t.artist || 'SoundCloud Artist');
+        return {
+          id: `sc_${t.id || Math.random().toString(36).slice(2, 8)}`,
+          title: String(t.title || 'Untitled Track'),
+          artist,
+          uploader: artist,
+          duration,
+          durationSec: duration,
+          artwork,
+          thumbnailUrl: artwork,
+          url: String(t.url),
+          source: 'soundcloud',
+          isLive: false,
+          isDirectStream: false
+        };
+      });
+  }
+
   // ---------- PERSISTENT YOUTUBE IFRAME PLAYER API ----------
   function emitStreamProgress() {
     const p = getStreamProgress();
@@ -987,7 +1102,7 @@ window.FocusAudio = (() => {
       if (typeof ev.isLive === 'boolean') ytState.isLive = ev.isLive;
       if (ev.title) ytState.title = ev.title;
       if (ev.uploader) ytState.uploader = ev.uploader;
-      if (ev.thumbnailUrl !== undefined) ytState.thumbnailUrl = ev.thumbnailUrl || '';
+      if (ev.thumbnailUrl) ytState.thumbnailUrl = ev.thumbnailUrl;
       if (ev.videoId) ytState.videoId = ev.videoId;
       ytState.loading = Boolean(ev.isBuffering);
       if (ev.ended) {
@@ -1962,10 +2077,19 @@ window.FocusAudio = (() => {
     lastError = '';
 
     const targetUrl = info.url || (info.videoId ? `https://www.youtube.com/watch?v=${info.videoId}` : '');
+    const isAudiusUrl = /audius\.co/i.test(targetUrl);
+    const isSoundCloudUrl = /soundcloud\.com/i.test(targetUrl);
     const isDirect = Boolean(
       info.isDirectStream
       || (!info.videoId && !info.playlistId && !info.channelId && targetUrl && isDirectAudioUrl(targetUrl))
     );
+    const artUrl = String(info.thumbnailUrl || info.artwork || '');
+    const artistName = String(info.artist || info.uploader || '');
+    const streamSource = info.source || (isAudiusUrl ? 'audius' : (isSoundCloudUrl ? 'soundcloud' : (isDirect ? 'direct' : 'youtube')));
+    const initDur = Math.max(0, Number(info.duration || info.durationSec) || 0);
+    const isLiveStream = typeof info.isLive === 'boolean'
+      ? info.isLive
+      : (isDirect ? (!isAudiusUrl && !/\.(mp3|aac|m4a|ogg|oga|opus|flac|wav)(\?|#|$)/i.test(targetUrl)) : false);
 
     if (native) {
       ensureNativeStreamListeners();
@@ -1976,19 +2100,21 @@ window.FocusAudio = (() => {
         && ytState.active
         && ytState.nativeEngine
         && ((isDirect && ytState.isDirectStream && ytState.url === targetUrl)
-          || (!isDirect && info.videoId && info.videoId === ytState.videoId && !info.playlistId));
+          || (!isDirect && info.videoId && info.videoId === ytState.videoId && !info.playlistId)
+          || (!isDirect && isSoundCloudUrl && ytState.url === targetUrl));
 
       ytState.active = true;
       ytState.nativeEngine = true;
       ytState.isDirectStream = isDirect;
+      ytState.source = streamSource;
       ytState.videoId = isDirect ? null : (info.videoId || null);
       ytState.playlistId = isDirect ? null : (info.playlistId || null);
       ytState.channelId = isDirect ? null : (info.channelId || null);
-      ytState.title = info.title || info.label || info.name || (isDirect ? 'Live Radio' : 'YouTube Stream');
-      ytState.uploader = info.uploader || (isDirect ? 'Internet Radio' : '');
-      ytState.thumbnailUrl = isDirect ? '' : (info.thumbnailUrl || '');
+      ytState.title = info.title || info.label || info.name || (isAudiusUrl ? 'Audius Track' : (isSoundCloudUrl ? 'SoundCloud Track' : (isDirect ? 'Audio Stream' : 'YouTube Stream')));
+      ytState.uploader = artistName || (isAudiusUrl ? 'Audius' : (isSoundCloudUrl ? 'SoundCloud' : ''));
+      ytState.thumbnailUrl = artUrl;
       ytState.url = targetUrl;
-      ytState.isLive = isDirect ? (info.isLive !== false) : Boolean(info.isLive);
+      ytState.isLive = isLiveStream;
       ytState.error = '';
       ytState.errorCode = '';
 
@@ -2006,7 +2132,7 @@ window.FocusAudio = (() => {
 
       const seq = ++nativeLoadSeq;
       ytState.currentTime = 0;
-      ytState.duration = 0;
+      ytState.duration = isLiveStream ? 0 : initDur;
       ytState.loading = true;
       ytState.playerState = 3;
       notify();
@@ -2015,13 +2141,14 @@ window.FocusAudio = (() => {
         applyYtVolume();
         const payload = {
           url: targetUrl,
-          startAtSec: isDirect && info.isLive !== false ? 0 : Math.max(0, Number(info.startSeconds) || 0),
+          startAtSec: isDirect && isLiveStream ? 0 : Math.max(0, Number(info.startSeconds) || 0),
           titleOverride: info.titleOverride || info.title || info.label || info.name || '',
-          uploader: info.uploader || '',
-          thumbnailUrl: isDirect ? '' : (info.thumbnailUrl || ''),
+          uploader: artistName,
+          thumbnailUrl: artUrl,
           isDirectStream: isDirect
         };
         if (typeof info.isLive === 'boolean') payload.isLive = info.isLive;
+        else if (isAudiusUrl || isSoundCloudUrl) payload.isLive = false;
         const res = await native.loadAndPlay(payload);
         if (seq !== nativeLoadSeq || !ytState.active || primarySource !== 'stream') {
           return false;
@@ -2032,9 +2159,9 @@ window.FocusAudio = (() => {
           if (res.videoId) ytState.videoId = ytState.isDirectStream ? null : res.videoId;
           if (res.title) ytState.title = res.title;
           if (res.uploader) ytState.uploader = res.uploader;
-          if (typeof res.durationSec === 'number') ytState.duration = res.isLive ? 0 : Math.max(0, res.durationSec);
+          if (typeof res.durationSec === 'number' && res.durationSec > 0) ytState.duration = res.isLive ? 0 : Math.max(0, res.durationSec);
           if (typeof res.isLive === 'boolean') ytState.isLive = res.isLive;
-          if (res.thumbnailUrl !== undefined) ytState.thumbnailUrl = ytState.isDirectStream ? '' : (res.thumbnailUrl || '');
+          if (res.thumbnailUrl) ytState.thumbnailUrl = res.thumbnailUrl;
           if (onStreamMetaCb && !ytState.isDirectStream) {
             try { onStreamMetaCb(res); } catch (_) {}
           }
@@ -2051,7 +2178,7 @@ window.FocusAudio = (() => {
         if (seq === nativeLoadSeq) {
           ytState.loading = false;
           ytState.playerState = -1;
-          const errMsg = (err && (err.message || err.errorMessage)) || (isDirect ? 'Could not play radio stream' : 'Could not extract native audio stream');
+          const errMsg = (err && (err.message || err.errorMessage)) || (isDirect ? 'Could not play audio stream' : 'Could not extract native audio stream');
           const rawCode = (err && (err.code || err.errorCode)) || '';
           ytState.error = errMsg;
           ytState.errorCode = (!isDirect && (rawCode === 'BOT_CHECK' || isBotCheckMessage(errMsg))) ? 'BOT_CHECK' : rawCode;
@@ -2061,7 +2188,7 @@ window.FocusAudio = (() => {
       }
     }
 
-    // Web PWA fallback: HTML5 <audio> for direct radio / audio URLs
+    // Web PWA fallback: HTML5 <audio> for direct Audius / audio stream URLs
     if (isDirect) {
       if (!targetUrl) return false;
       stopStreamPoll();
@@ -2082,14 +2209,15 @@ window.FocusAudio = (() => {
       ytState.active = true;
       ytState.nativeEngine = false;
       ytState.isDirectStream = true;
+      ytState.source = streamSource;
       ytState.videoId = null;
       ytState.playlistId = null;
       ytState.channelId = null;
-      ytState.title = info.title || info.label || info.name || 'Live Radio';
-      ytState.uploader = info.uploader || 'Internet Radio';
-      ytState.thumbnailUrl = '';
+      ytState.title = info.title || info.label || info.name || (isAudiusUrl ? 'Audius Track' : 'Audio Stream');
+      ytState.uploader = artistName || (isAudiusUrl ? 'Audius' : '');
+      ytState.thumbnailUrl = artUrl;
       ytState.url = targetUrl;
-      ytState.isLive = info.isLive !== false;
+      ytState.isLive = isLiveStream;
       ytState.error = '';
       ytState.errorCode = '';
 
@@ -2112,7 +2240,7 @@ window.FocusAudio = (() => {
       }
 
       ytState.currentTime = 0;
-      ytState.duration = 0;
+      ytState.duration = isLiveStream ? 0 : initDur;
       ytState.loading = true;
       ytState.playerState = 3;
       notify();
@@ -2134,7 +2262,7 @@ window.FocusAudio = (() => {
         ytState.loading = false;
         ytState.playerState = -1;
         ytState.errorCode = 'DIRECT_STREAM_ERROR';
-        ytState.error = 'Could not play radio stream — check connection or tap Retry.';
+        ytState.error = 'Could not play audio stream — check connection or tap Retry.';
         notify();
         return false;
       }
@@ -2158,12 +2286,13 @@ window.FocusAudio = (() => {
     ytState.active = true;
     ytState.nativeEngine = false;
     ytState.isDirectStream = false;
+    ytState.source = streamSource;
     ytState.videoId = info.videoId || null;
     ytState.playlistId = info.playlistId || null;
     ytState.channelId = info.channelId || null;
     ytState.title = info.label || info.title || info.name || 'YouTube Stream';
-    ytState.uploader = info.uploader || '';
-    ytState.thumbnailUrl = info.thumbnailUrl || '';
+    ytState.uploader = artistName;
+    ytState.thumbnailUrl = artUrl;
     ytState.url = info.url || (info.videoId ? `https://www.youtube.com/watch?v=${info.videoId}` : '');
     ytState.isLive = Boolean(info.isLive);
     ytState.error = '';
@@ -3160,7 +3289,8 @@ window.FocusAudio = (() => {
         url: ytState.url,
         nativeEngine: Boolean(ytState.nativeEngine),
         isDirectStream: Boolean(ytState.isDirectStream),
-        isLive: Boolean(ytState.isLive && ytState.duration <= 0) || (hasStream && ytState.duration <= 0),
+        source: ytState.source || '',
+        isLive: Boolean(ytState.isLive && ytState.duration <= 0),
         playerState: ytState.playerState,
         currentTime: ytState.currentTime,
         duration: ytState.duration,
@@ -3370,9 +3500,15 @@ window.FocusAudio = (() => {
     TRACKS,
     localTracks,
     STREAM_PRESETS,
-    RADIO_STATIONS,
+    REMOVED_RADIO_IDS,
+    REMOVED_RADIO_URLS,
+    AUDIUS_API_BASE,
+    AUDIUS_APP_NAME,
     isDirectAudioUrl,
     isNativeStreamAvailable,
+    searchAudius,
+    resolveAudiusUrl,
+    searchSoundCloud,
     getAllTracks,
     getBuiltinTracks,
     getTrack,

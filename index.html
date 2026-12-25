@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=28" />
+  <link rel="stylesheet" href="./styles.css?v=29" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -260,6 +260,34 @@
             </div>
           </div>
         </div>
+
+        <!-- EXTERNAL PLAYER COMPANION CARD (SPOTIFY / YT MUSIC / APPLE MUSIC — NATIVE ANDROID ONLY) -->
+        <div class="obsidian-card music-companion-card hidden" id="music-companion-card">
+          <div class="music-companion-head">
+            <span class="music-companion-title">EXTERNAL PLAYER</span>
+            <span class="music-companion-app hidden" id="music-companion-app"></span>
+          </div>
+          <div class="music-companion-perm hidden" id="music-companion-perm">
+            <span class="music-companion-hint">Control Spotify / YT Music here while layering Focus OS rain &amp; noise</span>
+            <button type="button" class="obs-btn obs-btn-xs music-companion-connect-btn" id="music-companion-connect">Connect</button>
+          </div>
+          <div class="music-companion-idle hidden" id="music-companion-idle">
+            Play any track in Spotify or YT Music to control it here
+          </div>
+          <div class="music-companion-now hidden" id="music-companion-now">
+            <img class="music-companion-art hidden" id="music-companion-art" alt="" decoding="async" />
+            <div class="music-companion-art-fallback" id="music-companion-art-fallback" aria-hidden="true"></div>
+            <div class="music-companion-meta">
+              <div class="music-companion-track" id="music-companion-track">—</div>
+              <div class="music-companion-artist" id="music-companion-artist"></div>
+            </div>
+            <div class="music-companion-ctrls">
+              <button type="button" class="music-companion-btn" id="music-companion-prev" aria-label="Previous track">⏮</button>
+              <button type="button" class="music-companion-btn is-primary" id="music-companion-playpause" aria-label="Play or pause">▶</button>
+              <button type="button" class="music-companion-btn" id="music-companion-next" aria-label="Next track">⏭</button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- RIGHT COLUMN: SEARCH + CATEGORY TABS + LIBRARY PANELS -->
@@ -337,15 +365,30 @@
           <div class="audio-track-list music-track-list" id="local-track-list"></div>
         </div>
 
-        <!-- UNIFIED STREAM BROWSER PANEL (PLAYER & CHAPTERS LIVE IN LEFT NOW PLAYING CARD) -->
+        <!-- UNIFIED STREAM PANEL: AUDIUS + SOUNDCLOUD SEARCH, SAVED LIBRARY & URL -->
         <div class="audio-stream-panel music-stream-panel hidden" id="audio-stream-panel">
-          <div class="audio-stream-input-row">
-            <div class="music-search-box stream-url-box">
-              <span class="music-input-icon" id="stream-url-icon" aria-hidden="true"></span>
-              <input type="url" class="music-search-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube URL..." autocomplete="off" spellcheck="false" />
-            </div>
-            <button type="button" class="obs-btn stream-load-btn" id="audio-stream-load">Load</button>
+          <!-- Mode pills: Audius | SoundCloud | Saved (N) | URL -->
+          <div class="stream-mode-row">
+            <div class="playlist-tabs-bar music-pill-bar" id="stream-mode-tabs" role="tablist" aria-label="Stream source"></div>
           </div>
+
+          <!-- Search section (Audius & SoundCloud) -->
+          <div class="stream-search-section" id="stream-search-section">
+            <form class="audio-stream-search-row" id="stream-search-form" autocomplete="off">
+              <div class="music-search-box stream-search-box">
+                <span class="music-input-icon" id="stream-search-icon" aria-hidden="true"></span>
+                <input type="search" class="music-search-input" id="stream-search-input" placeholder="Search Audius tracks, lofi, piano, ambient..." autocomplete="off" spellcheck="false" enterkeyhint="search" />
+                <button type="button" class="obs-icon-btn hidden" id="stream-search-clear" aria-label="Clear search">×</button>
+              </div>
+              <button type="submit" class="obs-btn stream-search-btn" id="stream-search-btn">Search</button>
+            </form>
+            <div class="stream-chips-bar" id="stream-search-chips" aria-label="Quick study searches"></div>
+            <div class="stream-search-note hidden" id="stream-search-note"></div>
+            <div class="stream-search-status hidden" id="stream-search-status"></div>
+            <div class="audio-track-list music-track-list stream-results-list" id="stream-search-results"></div>
+          </div>
+
+          <!-- Shared stream playback error box -->
           <div class="audio-stream-error-box hidden" id="audio-stream-error-box">
             <div class="audio-stream-error-text" id="audio-stream-error"></div>
             <div class="audio-stream-error-actions">
@@ -354,24 +397,38 @@
             </div>
           </div>
 
-          <!-- Single-row playlist filter pills (YouTube (N) + Radio (8) + custom playlists + right-aligned + Playlist) -->
-          <div class="stream-filter-row">
-            <div class="playlist-tabs-bar music-pill-bar" id="stream-playlist-tabs"></div>
-            <button type="button" class="obs-btn obs-btn-xs stream-pl-add-btn" id="stream-pl-add-btn">+ Playlist</button>
-          </div>
-          <div class="music-scope-tools-standalone" id="stream-scope-tools"></div>
-
-          <div class="playlist-manage-bar hidden" id="stream-playlist-manage">
-            <span class="playlist-manage-title" id="stream-playlist-label">Playlist</span>
-            <div class="playlist-manage-actions">
-              <div class="music-scope-tools" id="stream-pl-scope-tools"></div>
-              <button type="button" class="obs-btn obs-btn-xs hidden" id="stream-pl-add-current">+ Current</button>
-              <button type="button" class="obs-btn obs-btn-xs" id="stream-pl-rename">Rename</button>
-              <button type="button" class="obs-btn obs-btn-xs obs-btn-danger" id="stream-pl-delete">Delete ×</button>
+          <!-- URL paste section (SoundCloud, Audius, direct audio, or legacy YouTube link) -->
+          <div class="stream-url-section hidden" id="stream-url-section">
+            <div class="audio-stream-input-row">
+              <div class="music-search-box stream-url-box">
+                <span class="music-input-icon" id="stream-url-icon" aria-hidden="true"></span>
+                <input type="url" class="music-search-input audio-stream-input" id="audio-stream-url" placeholder="Paste SoundCloud, Audius, or YouTube URL..." autocomplete="off" spellcheck="false" />
+              </div>
+              <button type="button" class="obs-btn stream-load-btn" id="audio-stream-load">Load</button>
             </div>
+            <div class="muted-xs stream-url-hint">Paste a direct SoundCloud, Audius, audio file, or legacy YouTube link.</div>
           </div>
 
-          <div class="audio-track-list music-track-list stream-unified-list" id="audio-stream-list"></div>
+          <!-- Saved library section (Saved tracks + custom playlists) -->
+          <div class="stream-saved-section hidden" id="stream-saved-section">
+            <div class="stream-filter-row">
+              <div class="playlist-tabs-bar music-pill-bar" id="stream-playlist-tabs"></div>
+              <button type="button" class="obs-btn obs-btn-xs stream-pl-add-btn" id="stream-pl-add-btn">+ Playlist</button>
+            </div>
+            <div class="music-scope-tools-standalone" id="stream-scope-tools"></div>
+
+            <div class="playlist-manage-bar hidden" id="stream-playlist-manage">
+              <span class="playlist-manage-title" id="stream-playlist-label">Playlist</span>
+              <div class="playlist-manage-actions">
+                <div class="music-scope-tools" id="stream-pl-scope-tools"></div>
+                <button type="button" class="obs-btn obs-btn-xs hidden" id="stream-pl-add-current">+ Current</button>
+                <button type="button" class="obs-btn obs-btn-xs" id="stream-pl-rename">Rename</button>
+                <button type="button" class="obs-btn obs-btn-xs obs-btn-danger" id="stream-pl-delete">Delete ×</button>
+              </div>
+            </div>
+
+            <div class="audio-track-list music-track-list stream-unified-list" id="audio-stream-list"></div>
+          </div>
 
           <div class="audio-stream-footer">
             <span class="muted-xs">Nature &amp; Noise layers keep playing underneath.</span>
@@ -1142,10 +1199,10 @@
   <script src="./db.js?v=25"></script>
   <script src="./fonts.js?v=25"></script>
   <script src="./queue.js?v=25"></script>
-  <script src="./audio.js?v=27"></script>
+  <script src="./audio.js?v=28"></script>
   <script src="./stats-day.js?v=26"></script>
   <script src="./stats-macro.js?v=26"></script>
   <script src="./stats-extra.js?v=26"></script>
-  <script src="./app.js?v=28"></script>
+  <script src="./app.js?v=29"></script>
 </body>
 </html>
