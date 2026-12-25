@@ -41,7 +41,7 @@
 - `android/gradlew.bat` (94)
 - `android/settings.gradle` (5)
 - `android/variables.gradle` (16)
-- `app.js` (7011) **[LARGE]**
+- `app.js` (7436) **[LARGE]**
 - `assets/audio/tracks.json` (248)
 - `audio.js` (3092) **[LARGE]**
 - `capacitor.config.json` (27)
@@ -49,7 +49,7 @@
 - `fonts.js` (791) **[LARGE]**
 - `icon.svg` (118)
 - `icons.js` (133)
-- `index.html` (1121) **[LARGE]**
+- `index.html` (1210) **[LARGE]**
 - `manifest.json` (19)
 - `package.json` (22)
 - `queue.js` (568) **[LARGE]**
@@ -57,10 +57,10 @@
 - `scripts/build_midnight_lofi.py` (676) **[LARGE]**
 - `scripts/generate-repo-map.mjs` (791) **[LARGE]**
 - `scripts/prepare-web.mjs` (73)
-- `stats-day.js` (996) **[LARGE]**
-- `stats-extra.js` (857) **[LARGE]**
-- `stats-macro.js` (1489) **[LARGE]**
-- `styles.css` (7386) **[LARGE]**
+- `stats-day.js` (1015) **[LARGE]**
+- `stats-extra.js` (1103) **[LARGE]**
+- `stats-macro.js` (1549) **[LARGE]**
+- `styles.css` (7664) **[LARGE]**
 - `sw.js` (147)
 
 ## Key Symbols & Ownership
@@ -74,7 +74,7 @@
 - `android/app/src/main/java/com/focusos/study/OkHttpDownloader.java`: OkHttpDownloader, getInstance, getSharedClient, getIpv4Client, initContext, setForceIpv4, isForceIpv4, ensureInitialized (+1 more)
 - `android/app/src/main/java/com/focusos/study/PomodoroAlarmReceiver.java`: PomodoroAlarmReceiver, ensureChannels, buildAlarmPendingIntent, scheduleAlarm, cancelAlarm
 - `android/app/src/test/java/com/getcapacitor/myapp/ExampleUnitTest.java`: ExampleUnitTest, addition_isCorrect
-- `app.js`: reflowAfterFontChange, setupMarqueeTitle, isNativeApp, isNativeStreamMode, getEffectiveStreamChapters, hasCustomStreamChapters, getFocusNative, handleNativeTimerAction (+167 more)
+- `app.js`: reflowAfterFontChange, setupMarqueeTitle, isNativeApp, isNativeStreamMode, getEffectiveStreamChapters, hasCustomStreamChapters, getFocusNative, handleNativeTimerAction (+174 more)
 - `audio.js`: FocusAudio, onYouTubeIframeAPIReady, getNativeStreamPlugin, isNativeStreamAvailable, persistAudioSession, emitProgress, applyNativeMusicVolume, applyEffectiveVolume (+98 more)
 - `db.js`: FocusDB, open, tx, getAll, getOne, put, del, clearStore (+20 more)
 - `fonts.js`: FocusFonts, getCtx, getMeasureSpan, clamp, normalizeTypography, getFormatHint, getMimeForExt, getCustomFontsMeta (+28 more)
@@ -84,8 +84,8 @@
 - `scripts/build_midnight_lofi.py`: class MidiBuilder, find_soundfont, beat_to_tick, ms_to_beats, voice_chord, add_drum_bar, compose_midnight_track, render_midi_to_wav (+4 more)
 - `scripts/generate-repo-map.mjs`: toPosix, shouldExcludeDir, shouldExcludeFile, walkRepo, countLines, uniqueAdd, extractSymbols, summarizeList (+27 more)
 - `scripts/prepare-web.mjs`: copyRecursive, shouldCopyRootFile, countFiles, ROOT, WWW, EXACT_FILES, EXCLUDED_JS
-- `stats-day.js`: FocusStatsDay, pad2, parseKey, makeKey, addDaysKey, getDayWindow, fmtHMS, fmtHM (+19 more)
-- `stats-extra.js`: FocusStatsExtra, pad2, parseKey, makeKey, dateFromKey, addDaysKey, getMondayKey, getDayWindow (+13 more)
+- `stats-day.js`: FocusStatsDay, pad2, parseKey, makeKey, addDaysKey, getDayWindow, fmtHMS, fmtHM (+20 more)
+- `stats-extra.js`: FocusStatsExtra, pad2, parseKey, makeKey, dateFromKey, addDaysKey, getMondayKey, getDayWindow (+16 more)
 - `stats-macro.js`: FocusStatsMacro, pad2, parseKey, makeKey, dateFromKey, addDaysKey, getMondayKey, getDayWindow (+30 more)
 - `sw.js`: buildRangeResponse, CACHE_NAME, AUDIO_CACHE_NAME, FONT_CACHE_NAME, ASSETS
 
@@ -112,8 +112,10 @@
 - Services/Receivers: `android/app/src/main/java/com/focusos/study/FocusAudioService.java` (MediaSessionService), `android/app/src/main/java/com/focusos/study/FocusTimerService.java` (Service), `android/app/src/main/java/com/focusos/study/PomodoroAlarmReceiver.java` (BroadcastReceiver)
 
 ## Section Index (Line Ranges > 1000L)
-- `app.js` (7011L): L289-L580 INIT | L581-L611 ZEN MODE & AMOLED PIXEL… | L612-L671 NAVIGATION | L672-L797 1. Re-measure Now Playing… | L798-L858 WAKE LOCK (WEB + NATIVE… | L859-L908 FORMATTERS | L909-L1092 EVENTS ENGINE (PACING +… | L1093-L1203 EVENT FOCUS MODE | L1204-L1271 EVENT MODAL | L1272-L1553 TIMER ENGINE | L1554-L1579 POST-STOP QUICK TRIM… | L1580-L1899 SOUNDSCAPES POPUP MODAL +… | L1900-L2025 REUSABLE SINGLE-LINE… | L2026-L2038 OBSIDIAN TOAST | L2039-L2146 SMART RESUME (PERSIST… | L2147-L2519 PER-SCOPE SORTING… | L2520-L2605 ROW ACTIONS MENU (⋯)… | L2606-L2703 UP NEXT QUEUE DRAWER | L2704-L2738 LOCAL TRACK QUICK RENAME | L2739-L2806 LOCAL BATCH MULTI-SELECT | L2807-L3216 MULTI-SCOPE PLAYBACK QUEUE… | L3217-L4532 V22 OBSIDIAN MUSIC… | L4533-L4602 CHAPTERS PASTE MODAL… | L4603-L4629 BREAK LOG MODAL | L4630-L4706 BACKUP STALENESS CHECK | L4707-L4731 STATS ROUTER (ALL 6 TABS… | L4732-L5006 SETTINGS HUB + SUB-PAGES | L5007-L5010 1. Live preview & stability… | L5011-L5050 2. Curated pairings carousel | L5051-L5081 5. Proportions & sliders | L5082-L5240 6. Imported custom fonts… | L5241-L7011 CLOCK LOOP (AUTO-PAUSED…
+- `app.js` (7436L): L303-L608 INIT | L609-L639 ZEN MODE & AMOLED PIXEL… | L640-L699 NAVIGATION | L700-L825 1. Re-measure Now Playing… | L826-L886 WAKE LOCK (WEB + NATIVE… | L887-L936 FORMATTERS | L937-L1120 EVENTS ENGINE (PACING +… | L1121-L1231 EVENT FOCUS MODE | L1232-L1299 EVENT MODAL | L1300-L1798 TIMER ENGINE | L1799-L1847 POST-STOP QUICK TRIM… | L1848-L2167 SOUNDSCAPES POPUP MODAL +… | L2168-L2293 REUSABLE SINGLE-LINE… | L2294-L2306 OBSIDIAN TOAST | L2307-L2414 SMART RESUME (PERSIST… | L2415-L2787 PER-SCOPE SORTING… | L2788-L2873 ROW ACTIONS MENU (⋯)… | L2874-L2971 UP NEXT QUEUE DRAWER | L2972-L3006 LOCAL TRACK QUICK RENAME | L3007-L3074 LOCAL BATCH MULTI-SELECT | L3075-L3484 MULTI-SCOPE PLAYBACK QUEUE… | L3485-L4800 V22 OBSIDIAN MUSIC… | L4801-L4870 CHAPTERS PASTE MODAL… | L4871-L4897 BREAK LOG MODAL | L4898-L4974 BACKUP STALENESS CHECK | L4975-L5005 STATS ROUTER (ALL 6 TABS… | L5006-L5280 SETTINGS HUB + SUB-PAGES | L5281-L5284 1. Live preview & stability… | L5285-L5324 2. Curated pairings carousel | L5325-L5355 5. Proportions & sliders | L5356-L5530 6. Imported custom fonts… | L5531-L7436 CLOCK LOOP (AUTO-PAUSED…
 - `audio.js` (3092L): L512-L701 YOUTUBE URL PARSER +… | L702-L1136 PERSISTENT YOUTUBE IFRAME… | L1137-L1248 SMART OFFLINE CACHE… | L1249-L1478 PROCEDURAL WEB AUDIO… | L1479-L1546 MEDIA SESSION (LOCKSCREEN… | L1547-L3092 LAYER PLAYBACK HELPERS
-- `index.html` (1121L): L18-L28 TOP NAVIGATION | L29-L41 VIEW: EVENTS | L42-L91 VIEW: TIMER | L92-L113 VIEW: STATS | L114-L264 VIEW: MUSIC (OBSIDIAN… | L265-L384 RIGHT COLUMN: SEARCH +… | L385-L387 VIEW: SETTINGS (OBSIDIAN… | L388-L437 HUB VIEW | L438-L764 SUB-PAGE SHELL | L765-L775 POST-STOP QUICK TRIM… | L776-L810 EVENT FOCUS OVERLAY | L811-L843 MODAL: CREATE / EDIT EVENT | L844-L856 MODAL: BREAK LOG (EMBEDDED… | L857-L868 MODAL: SUBJECT PICKER | L869-L889 MODAL: ADD / EDIT SUBJECT | L890-L905 MODAL: EDIT BREAK TAGS | L906-L962 MODAL: RETROACTIVE GAP… | L963-L991 MODAL: QUICK TRIM / NOTE… | L992-L1014 MODAL: PASTE YOUTUBE… | L1015-L1030 MODAL: CREATE / RENAME… | L1031-L1042 MODAL: ASSIGN LOCAL TRACK… | L1043-L1052 BATCH MULTI-SELECT BAR… | L1053-L1058 OBSIDIAN COMPACT TOAST | L1059-L1079 MODAL: UP NEXT QUEUE DRAWER | L1080-L1121 MODAL: LOCAL TRACK QUICK…
-- `stats-macro.js` (1489L): L110-L245 CORE DATA AGGREGATOR (PER… | L246-L289 SHARED YPT-SHAPE SVG CHARTS | L290-L329 2. Subject Ratio Panel | L330-L809 3. Study / Break / Other… | L810-L920 WEEK VIEW | L921-L1017 MONTH VIEW | L1018-L1489 PERIOD VIEW (12-MONTH MACRO)
-- `styles.css` (7386L): L1024-L1693 PHASE 2: DAY ANALYTICS | L1694-L1928 PHASE 3: WEEK, MONTH… | L1929-L1983 STUDYCON PICKER GRID… | L1984-L2529 V10: ZEN MODE, PIXEL… | L2530-L2594 V11: DUAL-LAYER AUDIO… | L2595-L2964 V11: MULTI-LAYER MIXER… | L2965-L3352 V22: 5-TAB PURE-BLACK… | L3353-L3500 V13: SYMMETRIC TIMER… | L3501-L3678 V14: BUILT-IN SUBFILTERS… | L3679-L3915 V15: PERSISTENT YOUTUBE… | L3916-L4035 V16: TAP SHIELD & AUTO-FADI… | L4036-L4097 PHASE 1 NATIVE: ANDROID… | L4098-L5636 V22: MUSIC SECTION… | L5637-L6291 V23: MUSIC QOL PACK… | L6292-L7386 COMPACT HEADER GUARD +…
+- `index.html` (1210L): L18-L28 TOP NAVIGATION | L29-L41 VIEW: EVENTS | L42-L105 VIEW: TIMER | L106-L127 VIEW: STATS | L128-L278 VIEW: MUSIC (OBSIDIAN… | L279-L398 RIGHT COLUMN: SEARCH +… | L399-L401 VIEW: SETTINGS (OBSIDIAN… | L402-L451 HUB VIEW | L452-L832 SUB-PAGE SHELL | L833-L850 POST-STOP QUICK TRIM… | L851-L885 EVENT FOCUS OVERLAY | L886-L918 MODAL: CREATE / EDIT EVENT | L919-L931 MODAL: BREAK LOG (EMBEDDED… | L932-L943 MODAL: SUBJECT PICKER | L944-L964 MODAL: ADD / EDIT SUBJECT | L965-L980 MODAL: EDIT BREAK TAGS | L981-L1037 MODAL: RETROACTIVE GAP… | L1038-L1080 MODAL: QUICK TRIM / NOTE… | L1081-L1103 MODAL: PASTE YOUTUBE… | L1104-L1119 MODAL: CREATE / RENAME… | L1120-L1131 MODAL: ASSIGN LOCAL TRACK… | L1132-L1141 BATCH MULTI-SELECT BAR… | L1142-L1147 OBSIDIAN COMPACT TOAST | L1148-L1168 MODAL: UP NEXT QUEUE DRAWER | L1169-L1210 MODAL: LOCAL TRACK QUICK…
+- `stats-day.js` (1015L, anchors): L1-L1 FocusStatsDay | L2-L15 MONTH_NAMES | L16-L22 pad2() | L23-L26 makeKey() | L27-L39 addDaysKey() | L40-L54 fmtHMS() | L55-L64 fmtDurCompact() | L65-L78 fmtClock() | L79-L94 escapeHtml() | L95-L114 buildDailyTotalsMap() | L115-L187 getHeatLevel() | L188-L219 computeCumulativeCurve() | L220-L280 buildStepChartHtml() | L281-L440 getEffectiveSec() | L441-L562 renderTimetableHtml() | L563-L676 renderDonutsHtml() | L677-L820 renderTimelineHtml() | L821-L1015 bindContainerEvents()
+- `stats-extra.js` (1103L): L141-L343 TREND VIEW | L344-L601 COMPARE VIEW | L602-L855 SHAREABLE DAILY CARD PNG… | L856-L1103 PERSONAL PEAK HOURS ENGINE
+- `stats-macro.js` (1549L): L110-L253 CORE DATA AGGREGATOR (PER… | L254-L297 SHARED YPT-SHAPE SVG CHARTS | L298-L337 2. Subject Ratio Panel | L338-L857 3. Study / Break / Other… | L858-L974 WEEK VIEW | L975-L1077 MONTH VIEW | L1078-L1549 PERIOD VIEW (12-MONTH MACRO)
+- `styles.css` (7664L): L1024-L1693 PHASE 2: DAY ANALYTICS | L1694-L1928 PHASE 3: WEEK, MONTH… | L1929-L1983 STUDYCON PICKER GRID… | L1984-L2529 V10: ZEN MODE, PIXEL… | L2530-L2594 V11: DUAL-LAYER AUDIO… | L2595-L2964 V11: MULTI-LAYER MIXER… | L2965-L3352 V22: 5-TAB PURE-BLACK… | L3353-L3500 V13: SYMMETRIC TIMER… | L3501-L3678 V14: BUILT-IN SUBFILTERS… | L3679-L3915 V15: PERSISTENT YOUTUBE… | L3916-L4035 V16: TAP SHIELD & AUTO-FADI… | L4036-L4097 PHASE 1 NATIVE: ANDROID… | L4098-L5636 V22: MUSIC SECTION… | L5637-L6291 V23: MUSIC QOL PACK… | L6292-L7387 COMPACT HEADER GUARD +… | L7388-L7528 ADAPTIVE FLOWTIME, FOCUS… | L7529-L7664 EFFECTIVE HOURS & PERSONAL…
