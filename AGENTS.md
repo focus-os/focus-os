@@ -20,6 +20,7 @@ Never open or search these unless explicitly told by the user:
 3. Pipe or trim noisy command output so only error lines are shown.
 4. **2-Strike Stop Rule:** If a fix or check fails twice, STOP immediately and report the exact error instead of retrying in a loop.
 5. For any `[LARGE]` file, never read the whole file—use the line ranges from `REPO_MAP.md` (or search for a symbol first) and read only the narrow slice needed.
+6. In your final report, if this run added, renamed, or deleted any file OR modified 150+ lines in a `[LARGE]` file, append a final line: `⚠️ Refresh REPO_MAP.md in your Gemini skill.`
 
 ## Core Invariants
 
