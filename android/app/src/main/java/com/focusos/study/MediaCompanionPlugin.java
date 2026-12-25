@@ -187,7 +187,7 @@ public class MediaCompanionPlugin extends Plugin {
 
             ret.put("ok", ok);
             call.resolve(ret);
-        } catch (SecurityException | RuntimeException e) {
+        } catch (Exception e) {
             ret.put("ok", false);
             call.resolve(ret);
         }
@@ -214,7 +214,7 @@ public class MediaCompanionPlugin extends Plugin {
                 }
             }
             return false;
-        } catch (SecurityException | RuntimeException e) {
+        } catch (Exception e) {
             return false;
         }
     }
