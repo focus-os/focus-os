@@ -59,15 +59,6 @@
       ? window.FocusQueue.createEmptyQueue({ scope: 'single', shuffle: false, loopMode: 'off' })
       : { scope: 'single', playlistId: null, baseOrder: [], playOrder: [], currentIndex: -1, shuffle: false, loopMode: 'off' },
     activeStreamPlaylistId: 'all',
-    streamMode: 'audius', // 'audius' | 'soundcloud' | 'saved' | 'url'
-    streamSearchQuery: { audius: '', soundcloud: '' },
-    streamSearchResults: { audius: [], soundcloud: [] },
-    streamSearchLoading: { audius: false, soundcloud: false },
-    streamSearchError: { audius: '', soundcloud: '' },
-    streamSearchDone: { audius: false, soundcloud: false },
-    streamSearchReqSeq: { audius: 0, soundcloud: 0 },
-    companionPollTimer: null,
-    companionState: null,
     streamChaptersMap: {},  // videoId -> [{ timeSec, title }] (user-saved overrides in IndexedDB)
     autoStreamChaptersMap: {}, // videoId -> [{ timeSec, title }] (auto-extracted by NativeStream)
     isScrubbingStream: false,
@@ -504,30 +495,25 @@
     if (!Array.isArray(state.settings.savedStreams)) state.settings.savedStreams = [];
     if (!Array.isArray(state.settings.localPlaylists)) state.settings.localPlaylists = [];
     if (!Array.isArray(state.settings.streamPlaylists)) state.settings.streamPlaylists = [];
-    // Auto-prune legacy removed passive radio stations from saved storage on load
-    const removedRadioIds = new Set(window.FocusAudio?.REMOVED_RADIO_IDS || []);
-    const removedRadioUrls = new Set(window.FocusAudio?.REMOVED_RADIO_URLS || []);
-    const isLegacyRadio = (item) => Boolean(
-      item && ((item.id && removedRadioIds.has(item.id)) || (item.url && removedRadioUrls.has(String(item.url).trim())))
-    );
-    let prunedRadio = false;
+    // Silently prune leftover Audius, SoundCloud, Radio, or non-YouTube entries on load
+    let prunedStreams = false;
     const prevSavedLen = state.settings.savedStreams.length;
-    state.settings.savedStreams = state.settings.savedStreams.filter((s) => !isLegacyRadio(s));
-    if (state.settings.savedStreams.length !== prevSavedLen) prunedRadio = true;
+    state.settings.savedStreams = state.settings.savedStreams.filter((s) => !isPrunedNonYouTubeStream(s));
+    if (state.settings.savedStreams.length !== prevSavedLen) prunedStreams = true;
     const prevDisLen = state.settings.dismissedStreamPresets.length;
-    state.settings.dismissedStreamPresets = state.settings.dismissedStreamPresets.filter((id) => !removedRadioIds.has(id));
-    if (state.settings.dismissedStreamPresets.length !== prevDisLen) prunedRadio = true;
+    state.settings.dismissedStreamPresets = state.settings.dismissedStreamPresets.filter((id) => !/^radio_/i.test(String(id || '')));
+    if (state.settings.dismissedStreamPresets.length !== prevDisLen) prunedStreams = true;
     state.settings.streamPlaylists.forEach((pl) => {
       if (!Array.isArray(pl.items)) { pl.items = []; return; }
       const before = pl.items.length;
-      pl.items = pl.items.filter((it) => !isLegacyRadio(it));
-      if (pl.items.length !== before) prunedRadio = true;
+      pl.items = pl.items.filter((it) => !isPrunedNonYouTubeStream(it));
+      if (pl.items.length !== before) prunedStreams = true;
     });
-    if (state.settings.lastStreamUrl && removedRadioUrls.has(String(state.settings.lastStreamUrl).trim())) {
+    if (state.settings.lastStreamUrl && !isYouTubeStreamUrl(state.settings.lastStreamUrl)) {
       state.settings.lastStreamUrl = '';
-      prunedRadio = true;
+      prunedStreams = true;
     }
-    if (prunedRadio && window.FocusDB && FocusDB.saveSettings) {
+    if (prunedStreams && window.FocusDB && FocusDB.saveSettings) {
       FocusDB.saveSettings(state.settings).catch(() => {});
     }
     if (!state.settings.musicSortPrefs || typeof state.settings.musicSortPrefs !== 'object') {
@@ -551,16 +537,11 @@
     if (window.FocusIcons && FocusIcons.UI) {
       const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; };
       setHtml('music-search-icon', FocusIcons.UI.search);
-      setHtml('stream-search-icon', FocusIcons.UI.search);
       setHtml('stream-url-icon', FocusIcons.UI.link);
       setHtml('music-master-icon', FocusIcons.UI.speaker);
       setHtml('music-shuffle-all-icon', FocusIcons.UI.shuffle);
       setHtml('music-shuffle-builtin-icon', FocusIcons.UI.shuffle);
       setHtml('music-shuffle-local-icon', FocusIcons.UI.shuffle);
-      setHtml('music-companion-art-fallback', FocusIcons.UI.musicNote);
-      setHtml('music-companion-prev', FocusIcons.UI.prev);
-      setHtml('music-companion-playpause', FocusIcons.UI.play);
-      setHtml('music-companion-next', FocusIcons.UI.next);
       setHtml('music-np-local-fallback', renderMinimalGlyphPlate('local'));
       setHtml('music-np-stream-thumb-fallback', renderMinimalGlyphPlate('stream'));
       document.querySelectorAll('[data-set-icon]').forEach((el) => {
@@ -673,9 +654,6 @@
       ensureMusicCatalog();
       renderMusicView();
       startYtSyncLoop(280);
-      syncMediaCompanionPolling();
-    } else {
-      stopMediaCompanionPolling();
     }
     if (viewName === 'settings') {
       state.activeSettingsPage = null;
@@ -1704,7 +1682,6 @@
     const show = Boolean(
       st.stream
       && st.stream.active
-      && !st.stream.isDirectStream
       && inMusicSurface
       && slot
       && mediaBox
@@ -2138,28 +2115,23 @@
 
     if (parsed.source === 'stream' && parsed.streamMeta) {
       const sm = parsed.streamMeta;
-      if (isRemovedRadioItem(sm)) return false;
-      const urlStr = String(sm.url || '');
-      const isAudius = sm.source === 'audius' || /audius\.co/i.test(urlStr);
-      const isSc = sm.source === 'soundcloud' || /soundcloud\.com/i.test(urlStr);
-      const isDirect = Boolean(sm.isDirectStream || isAudius || (!sm.videoId && !sm.playlistId && !sm.channelId && !isSc && FocusAudio.isDirectAudioUrl && FocusAudio.isDirectAudioUrl(urlStr)));
-      const src = sm.source || (isAudius ? 'audius' : (isSc ? 'soundcloud' : (isDirect ? 'direct' : 'youtube')));
+      if (isPrunedNonYouTubeStream(sm)) return false;
+      const urlStr = String(sm.url || (sm.videoId ? `https://www.youtube.com/watch?v=${sm.videoId}` : ''));
       state.activeStream = {
-        label: sm.title || (isAudius ? 'Audius Track' : (isSc ? 'SoundCloud Track' : (isDirect ? 'Audio Stream' : 'YouTube Stream'))),
-        title: sm.title || (isAudius ? 'Audius Track' : (isSc ? 'SoundCloud Track' : (isDirect ? 'Audio Stream' : 'YouTube Stream'))),
+        label: sm.title || 'YouTube Stream',
+        title: sm.title || 'YouTube Stream',
         artist: sm.artist || sm.uploader || '',
         uploader: sm.uploader || sm.artist || '',
         artwork: sm.artwork || sm.thumbnailUrl || '',
         thumbnailUrl: sm.thumbnailUrl || sm.artwork || '',
-        source: src,
-        videoId: (isDirect || isSc || isAudius) ? null : (sm.videoId || null),
-        playlistId: (isDirect || isSc || isAudius) ? null : (sm.playlistId || null),
-        channelId: (isDirect || isSc || isAudius) ? null : (sm.channelId || null),
+        source: 'youtube',
+        videoId: sm.videoId || null,
+        playlistId: sm.playlistId || null,
+        channelId: sm.channelId || null,
         url: urlStr,
-        isLive: Boolean(sm.isLive && !isAudius && !isSc),
-        isDirectStream: isDirect
+        isLive: Boolean(sm.isLive)
       };
-      if (!isDirect && !isSc && !isAudius && sm.videoId && FocusDB.getStreamChapters && !state.streamChaptersMap[sm.videoId]) {
+      if (sm.videoId && FocusDB.getStreamChapters && !state.streamChaptersMap[sm.videoId]) {
         const rec = await FocusDB.getStreamChapters(sm.videoId).catch(() => null);
         if (rec && Array.isArray(rec.chapters)) state.streamChaptersMap[sm.videoId] = rec.chapters;
       }
@@ -3053,36 +3025,24 @@
     if (!window.FocusAudio || !item) return;
     state.streamError = '';
     const url = String(item.url || (item.videoId ? `https://www.youtube.com/watch?v=${item.videoId}` : ''));
-    const isAudius = item.source === 'audius' || /audius\.co/i.test(url);
-    const isSc = item.source === 'soundcloud' || /soundcloud\.com/i.test(url);
-    const isDirect = Boolean(
-      item.isDirectStream
-      || isAudius
-      || (!item.videoId && !item.playlistId && !item.channelId && !isSc && url && FocusAudio.isDirectAudioUrl && FocusAudio.isDirectAudioUrl(url))
-    );
-    const src = item.source || (isAudius ? 'audius' : (isSc ? 'soundcloud' : (isDirect ? 'direct' : 'youtube')));
-    const artist = item.artist || item.uploader || (isAudius ? 'Audius' : (isSc ? 'SoundCloud' : ''));
+    const artist = item.artist || item.uploader || '';
     const art = item.artwork || item.thumbnailUrl || '';
     const dur = Math.max(0, Number(item.duration || item.durationSec) || 0);
-    const isLiveFlag = typeof item.isLive === 'boolean'
-      ? item.isLive
-      : (isDirect ? (!isAudius && !/\.(mp3|aac|m4a|ogg|oga|opus|flac|wav)(\?|#|$)/i.test(url)) : false);
     const info = {
-      label: item.title || item.name || item.label || (isAudius ? 'Audius Track' : (isSc ? 'SoundCloud Track' : (isDirect ? 'Audio Stream' : 'YouTube Stream'))),
-      title: item.title || item.name || item.label || (isAudius ? 'Audius Track' : (isSc ? 'SoundCloud Track' : (isDirect ? 'Audio Stream' : 'YouTube Stream'))),
+      label: item.title || item.name || item.label || 'YouTube Stream',
+      title: item.title || item.name || item.label || 'YouTube Stream',
       artist,
       uploader: artist,
       artwork: art,
       thumbnailUrl: art,
       duration: dur,
       durationSec: dur,
-      source: src,
-      videoId: (isDirect || isSc || isAudius) ? null : (item.videoId || null),
-      playlistId: (isDirect || isSc || isAudius) ? null : (item.playlistId || null),
-      channelId: (isDirect || isSc || isAudius) ? null : (item.channelId || null),
+      source: 'youtube',
+      videoId: item.videoId || null,
+      playlistId: item.playlistId || null,
+      channelId: item.channelId || null,
       url,
-      isLive: isLiveFlag,
-      isDirectStream: isDirect
+      isLive: Boolean(item.isLive)
     };
     state.activeStream = info;
     if (info.url && !opts.skipRemember) {
@@ -3092,7 +3052,7 @@
       rememberSavedStream(info);
       await FocusDB.saveSettings(state.settings);
     }
-    if (!isDirect && !isSc && !isAudius && info.videoId && FocusDB.getStreamChapters && !state.streamChaptersMap[info.videoId]) {
+    if (info.videoId && FocusDB.getStreamChapters && !state.streamChaptersMap[info.videoId]) {
       const rec = await FocusDB.getStreamChapters(info.videoId).catch(() => null);
       if (rec && Array.isArray(rec.chapters)) state.streamChaptersMap[info.videoId] = rec.chapters;
     }
@@ -3518,13 +3478,28 @@
     return '';
   }
 
-  function isRemovedRadioItem(item) {
-    if (!item) return false;
-    const removedIds = new Set(window.FocusAudio?.REMOVED_RADIO_IDS || []);
-    const removedUrls = new Set(window.FocusAudio?.REMOVED_RADIO_URLS || []);
-    if (item.id && removedIds.has(item.id)) return true;
+  function isYouTubeStreamUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return false;
+    if (/^[A-Za-z0-9_-]{11}$/.test(s)) return true;
+    try {
+      const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+      const h = u.hostname.replace(/^www\./i, '').replace(/^m\./i, '').toLowerCase();
+      return h === 'youtube.com' || h === 'music.youtube.com' || h === 'youtube-nocookie.com' || h === 'youtu.be';
+    } catch (_) {
+      return /(youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(s);
+    }
+  }
+
+  function isPrunedNonYouTubeStream(item) {
+    if (!item || typeof item !== 'object') return true;
+    const src = String(item.source || '').toLowerCase();
+    if (src === 'audius' || src === 'soundcloud' || src === 'radio' || src === 'direct') return true;
+    const id = String(item.id || '');
+    if (/^(audius_|sc_|radio_)/i.test(id)) return true;
     const u = String(item.url || '').trim();
-    if (u && removedUrls.has(u)) return true;
+    if (u && /(audius\.co|soundcloud\.com|somafm\.com|nightride\.fm|radio\.plaza\.one|radioparadise\.com)/i.test(u)) return true;
+    if (!item.videoId && !item.playlistId && !item.channelId && !isYouTubeStreamUrl(u)) return true;
     return false;
   }
 
@@ -3534,7 +3509,7 @@
     const out = [];
 
     const addUnique = (entry) => {
-      if (!entry || isRemovedRadioItem(entry)) return;
+      if (!entry || isPrunedNonYouTubeStream(entry)) return;
       const key = entry.videoId ? `v:${entry.videoId}` : (entry.url ? `u:${entry.url}` : `id:${entry.id}`);
       if (seen.has(key)) return;
       seen.add(key);
@@ -3558,33 +3533,23 @@
         thumbnailUrl: '',
         durationSec: Number(p.durationSec) || 0,
         url: p.url || (p.videoId ? `https://www.youtube.com/watch?v=${p.videoId}` : ''),
-        isLive: Boolean(p.isLive),
-        isDirectStream: false
+        isLive: Boolean(p.isLive)
       }));
 
     (state.settings.savedStreams || []).forEach((s) => {
-      if (isRemovedRadioItem(s)) return;
+      if (isPrunedNonYouTubeStream(s)) return;
       const urlStr = String(s.url || (s.videoId ? `https://www.youtube.com/watch?v=${s.videoId}` : ''));
-      const isAudius = s.source === 'audius' || /audius\.co/i.test(urlStr);
-      const isSc = s.source === 'soundcloud' || /soundcloud\.com/i.test(urlStr);
-      const isDirect = Boolean(s.isDirectStream || isAudius || (!s.videoId && !s.playlistId && !s.channelId && !isSc && FocusAudio.isDirectAudioUrl && FocusAudio.isDirectAudioUrl(urlStr)));
-      const src = s.source || (isAudius ? 'audius' : (isSc ? 'soundcloud' : (isDirect ? 'direct' : 'youtube')));
-      const artist = s.artist || s.uploader || (isAudius ? 'Audius' : (isSc ? 'SoundCloud' : (isDirect ? 'Direct Audio' : 'YouTube')));
+      const artist = s.artist || s.uploader || 'YouTube';
       const dur = Number(s.durationSec || s.duration) || 0;
-      const durTxt = dur > 0 ? fmtMinSec(dur) : '';
-      const subDefault = isAudius
-        ? [artist, durTxt].filter(Boolean).join(' · ')
-        : (isSc
-          ? [artist, durTxt].filter(Boolean).join(' · ')
-          : (isDirect ? [artist, s.isLive ? 'Live' : durTxt || 'Direct audio'].filter(Boolean).join(' · ') : (s.isLive ? 'Live stream · YouTube' : 'Saved stream · YouTube')));
+      const subDefault = s.isLive ? 'Live stream · YouTube' : 'Saved stream · YouTube';
       addUnique({
         id: s.id || `ss_${s.videoId || Date.now()}`,
         kind: 'saved',
-        source: src,
-        videoId: isDirect || isSc || isAudius ? null : (s.videoId || null),
-        playlistId: isDirect || isSc || isAudius ? null : (s.playlistId || null),
-        channelId: isDirect || isSc || isAudius ? null : (s.channelId || null),
-        title: s.title || s.name || (isAudius ? 'Audius Track' : (isSc ? 'SoundCloud Track' : (isDirect ? 'Direct Audio Stream' : 'YouTube Stream'))),
+        source: 'youtube',
+        videoId: s.videoId || null,
+        playlistId: s.playlistId || null,
+        channelId: s.channelId || null,
+        title: s.title || s.name || 'YouTube Stream',
         artist,
         sub: s.sub || subDefault,
         uploader: artist,
@@ -3592,29 +3557,24 @@
         thumbnailUrl: s.thumbnailUrl || s.artwork || '',
         durationSec: dur,
         url: urlStr,
-        isLive: Boolean(s.isLive && !isAudius && !isSc),
-        isDirectStream: isDirect
+        isLive: Boolean(s.isLive)
       });
     });
 
     (state.settings.streamPlaylists || []).forEach((pl) => {
       (pl.items || []).forEach((it) => {
-        if (isRemovedRadioItem(it)) return;
+        if (isPrunedNonYouTubeStream(it)) return;
         const urlStr = String(it.url || (it.videoId ? `https://www.youtube.com/watch?v=${it.videoId}` : ''));
-        const isAudius = it.source === 'audius' || /audius\.co/i.test(urlStr);
-        const isSc = it.source === 'soundcloud' || /soundcloud\.com/i.test(urlStr);
-        const isDirect = Boolean(it.isDirectStream || isAudius || (!it.videoId && !it.playlistId && !it.channelId && !isSc && FocusAudio.isDirectAudioUrl && FocusAudio.isDirectAudioUrl(urlStr)));
-        const src = it.source || (isAudius ? 'audius' : (isSc ? 'soundcloud' : (isDirect ? 'direct' : 'youtube')));
-        const artist = it.artist || it.uploader || (isAudius ? 'Audius' : (isSc ? 'SoundCloud' : (isDirect ? 'Direct Audio' : 'YouTube')));
+        const artist = it.artist || it.uploader || 'YouTube';
         const dur = Number(it.durationSec || it.duration) || 0;
         addUnique({
           id: it.id,
           kind: 'playlist-item',
-          source: src,
-          videoId: isDirect || isSc || isAudius ? null : (it.videoId || null),
-          playlistId: isDirect || isSc || isAudius ? null : (it.playlistId || null),
-          channelId: isDirect || isSc || isAudius ? null : (it.channelId || null),
-          title: it.title || (isAudius ? 'Audius Track' : (isSc ? 'SoundCloud Track' : (isDirect ? 'Direct Audio Stream' : 'YouTube Stream'))),
+          source: 'youtube',
+          videoId: it.videoId || null,
+          playlistId: it.playlistId || null,
+          channelId: it.channelId || null,
+          title: it.title || 'YouTube Stream',
           artist,
           sub: it.sub || [artist, dur > 0 ? fmtMinSec(dur) : ''].filter(Boolean).join(' · '),
           uploader: artist,
@@ -3622,8 +3582,7 @@
           thumbnailUrl: it.thumbnailUrl || it.artwork || '',
           durationSec: dur,
           url: urlStr,
-          isLive: Boolean(it.isLive && !isAudius && !isSc),
-          isDirectStream: isDirect
+          isLive: Boolean(it.isLive)
         });
       });
     });
@@ -3631,57 +3590,8 @@
     return out;
   }
 
-  function isStreamSaved(item) {
-    if (!item) return false;
-    const url = String(item.url || '');
-    const vid = item.videoId || null;
-    return (state.settings.savedStreams || []).some(
-      (s) => (vid && s.videoId === vid) || (url && s.url === url)
-    );
-  }
-
-  async function toggleSavedStream(item) {
-    if (!item || (!item.url && !item.videoId)) return false;
-    if (!Array.isArray(state.settings.savedStreams)) state.settings.savedStreams = [];
-    const url = String(item.url || '');
-    const vid = item.videoId || null;
-    const idx = state.settings.savedStreams.findIndex(
-      (s) => (vid && s.videoId === vid) || (url && s.url === url)
-    );
-    if (idx >= 0) {
-      state.settings.savedStreams.splice(idx, 1);
-      await FocusDB.saveSettings(state.settings);
-      return false;
-    }
-    const isAudius = item.source === 'audius' || /audius\.co/i.test(url);
-    const isSc = item.source === 'soundcloud' || /soundcloud\.com/i.test(url);
-    const isDirect = Boolean(item.isDirectStream || isAudius);
-    const src = item.source || (isAudius ? 'audius' : (isSc ? 'soundcloud' : (isDirect ? 'direct' : 'youtube')));
-    const artist = item.artist || item.uploader || (isAudius ? 'Audius' : (isSc ? 'SoundCloud' : 'YouTube'));
-    const dur = Math.max(0, Number(item.duration || item.durationSec) || 0);
-    state.settings.savedStreams.unshift({
-      id: item.id || `ss_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      source: src,
-      videoId: isDirect || isSc || isAudius ? null : vid,
-      playlistId: isDirect || isSc || isAudius ? null : (item.playlistId || null),
-      channelId: isDirect || isSc || isAudius ? null : (item.channelId || null),
-      title: item.title || item.label || 'Untitled Track',
-      artist,
-      uploader: artist,
-      sub: [artist, dur > 0 ? fmtMinSec(dur) : ''].filter(Boolean).join(' · '),
-      artwork: item.artwork || item.thumbnailUrl || '',
-      thumbnailUrl: item.thumbnailUrl || item.artwork || '',
-      durationSec: dur,
-      url,
-      isLive: Boolean(item.isLive && !isAudius && !isSc),
-      isDirectStream: isDirect
-    });
-    await FocusDB.saveSettings(state.settings);
-    return true;
-  }
-
   function rememberSavedStream(info) {
-    if (!info || (!info.videoId && !info.url) || isRemovedRadioItem(info)) return;
+    if (!info || (!info.videoId && !info.url) || isPrunedNonYouTubeStream(info)) return;
     const isPreset = (FocusAudio.STREAM_PRESETS || []).some(
       (p) => (info.videoId && p.videoId === info.videoId) || (info.url && p.url === info.url)
     );
@@ -3691,18 +3601,13 @@
       (s) => (info.videoId && s.videoId === info.videoId) || (info.url && s.url === info.url)
     );
     const urlStr = String(info.url || (info.videoId ? `https://www.youtube.com/watch?v=${info.videoId}` : ''));
-    const isAudius = info.source === 'audius' || /audius\.co/i.test(urlStr);
-    const isSc = info.source === 'soundcloud' || /soundcloud\.com/i.test(urlStr);
-    const isDirect = Boolean(info.isDirectStream || isAudius || (!info.videoId && !info.playlistId && !info.channelId && !isSc && FocusAudio.isDirectAudioUrl && FocusAudio.isDirectAudioUrl(urlStr)));
-    const src = info.source || (isAudius ? 'audius' : (isSc ? 'soundcloud' : (isDirect ? 'direct' : 'youtube')));
-    const artist = info.artist || info.uploader || (isAudius ? 'Audius' : (isSc ? 'SoundCloud' : (isDirect ? 'Direct Audio' : 'YouTube')));
+    const artist = info.artist || info.uploader || 'YouTube';
     const dur = Math.max(0, Number(info.duration || info.durationSec) || 0);
     if (existing) {
-      if (info.title && (existing.title === 'YouTube Stream' || existing.title === 'Direct Audio Stream' || existing.title === 'Audius Track' || existing.title === 'SoundCloud Track')) {
+      if (info.title && existing.title === 'YouTube Stream') {
         existing.title = info.title;
       }
-      if (isDirect) existing.isDirectStream = true;
-      if (!existing.source) existing.source = src;
+      if (!existing.source) existing.source = 'youtube';
       if (!existing.artwork && (info.artwork || info.thumbnailUrl)) {
         existing.artwork = info.artwork || info.thumbnailUrl;
         existing.thumbnailUrl = info.artwork || info.thumbnailUrl;
@@ -3711,11 +3616,11 @@
     }
     state.settings.savedStreams.push({
       id: `ss_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      source: src,
-      videoId: isDirect || isSc || isAudius ? null : (info.videoId || null),
-      playlistId: isDirect || isSc || isAudius ? null : (info.playlistId || null),
-      channelId: isDirect || isSc || isAudius ? null : (info.channelId || null),
-      title: info.title || info.label || (isAudius ? 'Audius Track' : (isSc ? 'SoundCloud Track' : (isDirect ? 'Direct Audio Stream' : 'YouTube Stream'))),
+      source: 'youtube',
+      videoId: info.videoId || null,
+      playlistId: info.playlistId || null,
+      channelId: info.channelId || null,
+      title: info.title || info.label || 'YouTube Stream',
       artist,
       sub: [artist, dur > 0 ? fmtMinSec(dur) : ''].filter(Boolean).join(' · '),
       uploader: artist,
@@ -3723,8 +3628,7 @@
       thumbnailUrl: info.thumbnailUrl || info.artwork || '',
       durationSec: dur,
       url: urlStr,
-      isLive: Boolean(info.isLive && !isAudius && !isSc),
-      isDirectStream: isDirect
+      isLive: Boolean(info.isLive)
     });
     FocusDB.saveSettings(state.settings).catch(() => {});
   }
@@ -3849,184 +3753,6 @@
     return /\bbot\b|sign[- ]?in|confirm you'?re not a bot|verify you are not a bot/i.test(String(errText || ''));
   }
 
-  const AUDIUS_CHIPS = ['Lofi Study', 'Piano', 'Dark Ambient', 'Synthwave', 'Instrumental', 'Rain Chill'];
-  const SOUNDCLOUD_CHIPS = ['Lofi Study', 'Anime OST', 'Interstellar Piano', 'Dark Academia', 'Study Mix 1h', 'Slowed Ambient'];
-
-  function renderStreamModeTabs() {
-    const modeTabsEl = $('stream-mode-tabs');
-    if (!modeTabsEl) return;
-    const savedCount = getUnifiedStreams().length;
-    const mode = state.streamMode || 'audius';
-    const tabs = [
-      { id: 'audius', label: 'Audius' },
-      { id: 'soundcloud', label: 'SoundCloud' },
-      { id: 'saved', label: `Saved (${savedCount})` },
-      { id: 'url', label: 'URL' }
-    ];
-    modeTabsEl.innerHTML = tabs.map((t) =>
-      `<button type="button" class="playlist-tab-btn ${mode === t.id ? 'active' : ''}" data-stream-mode="${t.id}" role="tab" aria-selected="${mode === t.id}">${escapeHtml(t.label)}</button>`
-    ).join('');
-    // Also keep top-level Stream tab count synced
-    const topStreamBtn = document.querySelector('.audio-genre-tab[data-agenre="stream"]');
-    if (topStreamBtn) topStreamBtn.textContent = `Stream (${savedCount})`;
-  }
-
-  async function runStreamSearch(source, rawQuery) {
-    const mode = source === 'soundcloud' ? 'soundcloud' : 'audius';
-    const q = String(rawQuery || '').trim();
-    state.streamSearchQuery[mode] = q;
-    if (!q) {
-      state.streamSearchResults[mode] = [];
-      state.streamSearchError[mode] = '';
-      state.streamSearchDone[mode] = false;
-      state.streamSearchLoading[mode] = false;
-      renderStreamPanel();
-      return;
-    }
-    if (mode === 'soundcloud' && !isNativeStreamMode()) {
-      state.streamSearchResults.soundcloud = [];
-      state.streamSearchError.soundcloud = '';
-      state.streamSearchDone.soundcloud = false;
-      state.streamSearchLoading.soundcloud = false;
-      renderStreamPanel();
-      return;
-    }
-
-    const seq = (state.streamSearchReqSeq[mode] || 0) + 1;
-    state.streamSearchReqSeq[mode] = seq;
-    state.streamSearchLoading[mode] = true;
-    state.streamSearchError[mode] = '';
-    state.streamSearchDone[mode] = true;
-    renderStreamPanel();
-
-    try {
-      const results = mode === 'soundcloud'
-        ? await FocusAudio.searchSoundCloud(q, 15)
-        : await FocusAudio.searchAudius(q, 20);
-      if (state.streamSearchReqSeq[mode] !== seq) return;
-      state.streamSearchResults[mode] = Array.isArray(results) ? results : [];
-      state.streamSearchError[mode] = '';
-    } catch (err) {
-      if (state.streamSearchReqSeq[mode] !== seq) return;
-      state.streamSearchResults[mode] = [];
-      state.streamSearchError[mode] = (err && err.message) || `Could not search ${mode === 'soundcloud' ? 'SoundCloud' : 'Audius'}.`;
-    } finally {
-      if (state.streamSearchReqSeq[mode] === seq) {
-        state.streamSearchLoading[mode] = false;
-        renderStreamPanel();
-      }
-    }
-  }
-
-  function renderStreamSearchResults(mode, activeStream) {
-    const noteEl = $('stream-search-note');
-    const statusEl = $('stream-search-status');
-    const resultsEl = $('stream-search-results');
-    const searchInput = $('stream-search-input');
-    const searchBtn = $('stream-search-btn');
-    const searchClear = $('stream-search-clear');
-    const chipsEl = $('stream-search-chips');
-    const isSc = mode === 'soundcloud';
-    const isNative = isNativeStreamMode();
-    const curQuery = state.streamSearchQuery[mode] || '';
-    const chips = isSc ? SOUNDCLOUD_CHIPS : AUDIUS_CHIPS;
-
-    if (searchInput) {
-      searchInput.placeholder = isSc
-        ? 'Search SoundCloud tracks, mixes, OST...'
-        : 'Search Audius tracks, lofi, piano, ambient...';
-      if (document.activeElement !== searchInput && searchInput.value !== curQuery) {
-        searchInput.value = curQuery;
-      }
-      searchInput.disabled = isSc && !isNative;
-    }
-    if (searchBtn) {
-      searchBtn.disabled = (isSc && !isNative) || Boolean(state.streamSearchLoading[mode]);
-      searchBtn.textContent = state.streamSearchLoading[mode] ? '...' : 'Search';
-    }
-    if (searchClear) {
-      searchClear.classList.toggle('hidden', !curQuery.trim());
-    }
-    if (chipsEl) {
-      const qLower = curQuery.trim().toLowerCase();
-      chipsEl.innerHTML = chips.map((c) =>
-        `<button type="button" class="stream-chip-btn ${qLower === c.toLowerCase() ? 'active' : ''}" data-stream-chip="${escapeHtml(c)}" ${isSc && !isNative ? 'disabled' : ''}>${escapeHtml(c)}</button>`
-      ).join('');
-    }
-
-    if (isSc && !isNative) {
-      if (noteEl) {
-        noteEl.textContent = 'SoundCloud search requires the Android APK — use Audius on web';
-        noteEl.classList.remove('hidden');
-      }
-      if (statusEl) statusEl.classList.add('hidden');
-      if (resultsEl) resultsEl.innerHTML = '';
-      return;
-    }
-    if (noteEl) noteEl.classList.add('hidden');
-
-    const loading = Boolean(state.streamSearchLoading[mode]);
-    const errText = state.streamSearchError[mode] || '';
-    const results = state.streamSearchResults[mode] || [];
-    const done = Boolean(state.streamSearchDone[mode]);
-
-    if (statusEl) {
-      if (loading) {
-        statusEl.textContent = `Searching ${isSc ? 'SoundCloud' : 'Audius'} for "${curQuery.trim()}"...`;
-        statusEl.className = 'stream-search-status';
-        statusEl.classList.remove('hidden');
-      } else if (errText) {
-        statusEl.textContent = errText;
-        statusEl.className = 'stream-search-status error';
-        statusEl.classList.remove('hidden');
-      } else {
-        statusEl.classList.add('hidden');
-      }
-    }
-
-    if (!resultsEl) return;
-    if (loading && results.length === 0) {
-      resultsEl.innerHTML = '';
-      return;
-    }
-    if (!done && results.length === 0) {
-      resultsEl.innerHTML = `<div class="empty-state" style="padding:26px 10px">Tap a study chip above or search ${isSc ? 'SoundCloud' : 'Audius'} to play instantly.</div>`;
-      return;
-    }
-    if (done && !loading && !errText && results.length === 0) {
-      resultsEl.innerHTML = `<div class="empty-state" style="padding:26px 10px">No tracks found for "${escapeHtml(curQuery.trim())}".</div>`;
-      return;
-    }
-
-    resultsEl.innerHTML = results.map((item, idx) => {
-      const isActive = Boolean(activeStream && item.url && activeStream.url === item.url);
-      const saved = isStreamSaved(item);
-      const artUrl = item.artwork || item.thumbnailUrl || '';
-      const durTxt = item.duration > 0 ? fmtMinSec(item.duration) : '';
-      const subLine = [item.artist || item.uploader || (isSc ? 'SoundCloud' : 'Audius'), durTxt].filter(Boolean).join(' · ');
-      const thumbHtml = artUrl
-        ? `<img class="stream-thumb-mini" src="${escapeHtml(artUrl)}" alt="" loading="lazy" decoding="async" onerror="this.classList.add('hidden');if(this.nextElementSibling)this.nextElementSibling.classList.remove('hidden')" /><div class="audio-track-plate-mini stream-fallback-mini hidden" aria-hidden="true">${window.FocusIcons?.UI?.musicNote || ''}</div>`
-        : `<div class="audio-track-plate-mini stream-fallback-mini" aria-hidden="true">${window.FocusIcons?.UI?.musicNote || ''}</div>`;
-      return `
-        <div class="stream-list-row ${isActive ? 'active' : ''}">
-          <button type="button" class="stream-list-main" data-play-search-result="${idx}">
-            <span class="audio-play-dot" aria-hidden="true"></span>
-            ${thumbHtml}
-            <div class="audio-track-text">
-              <div class="audio-track-title-line">
-                <span class="audio-track-name">${escapeHtml(item.title)}</span>
-              </div>
-              <div class="audio-track-sub tabular">${escapeHtml(subLine)}</div>
-            </div>
-          </button>
-          <div class="stream-list-actions">
-            <button type="button" class="stream-save-btn ${saved ? 'is-saved' : ''}" data-toggle-save-result="${idx}" aria-label="${saved ? 'Remove from Saved' : 'Save track'}">${saved ? 'Saved ✓' : '+ Save'}</button>
-          </div>
-        </div>
-      `;
-    }).join('');
-  }
-
   function renderStreamPanel() {
     const st = FocusAudio.getState();
     const errorBox = $('audio-stream-error-box');
@@ -4044,40 +3770,19 @@
     }
 
     const activeStream = st.stream && st.stream.active ? st.stream : null;
-    const validModes = new Set(['audius', 'soundcloud', 'saved', 'url']);
-    if (!validModes.has(state.streamMode)) state.streamMode = 'audius';
-    const mode = state.streamMode;
+    const allStreams = getUnifiedStreams();
+    const topStreamBtn = document.querySelector('.audio-genre-tab[data-agenre="stream"]');
+    if (topStreamBtn) topStreamBtn.textContent = `Stream (${allStreams.length})`;
 
-    renderStreamModeTabs();
-
-    const searchSec = $('stream-search-section');
-    const urlSec = $('stream-url-section');
-    const savedSec = $('stream-saved-section');
     const restoreBtn = $('stream-restore-presets');
     const dismissed = new Set(state.settings.dismissedStreamPresets || []);
+    if (restoreBtn) restoreBtn.classList.toggle('hidden', dismissed.size === 0);
 
-    if (searchSec) searchSec.classList.toggle('hidden', mode !== 'audius' && mode !== 'soundcloud');
-    if (urlSec) urlSec.classList.toggle('hidden', mode !== 'url');
-    if (savedSec) savedSec.classList.toggle('hidden', mode !== 'saved');
-    if (restoreBtn) restoreBtn.classList.toggle('hidden', mode !== 'saved' || dismissed.size === 0);
-
-    if (mode === 'audius' || mode === 'soundcloud') {
-      renderStreamSearchResults(mode, activeStream);
-      requestAnimationFrame(syncYtHostPosition);
-      return;
+    const urlInput = $('audio-stream-url');
+    if (urlInput && document.activeElement !== urlInput && !urlInput.value && state.settings.lastStreamUrl) {
+      urlInput.value = state.settings.lastStreamUrl;
     }
 
-    if (mode === 'url') {
-      const urlInput = $('audio-stream-url');
-      if (urlInput && document.activeElement !== urlInput && !urlInput.value && state.settings.lastStreamUrl) {
-        urlInput.value = state.settings.lastStreamUrl;
-      }
-      requestAnimationFrame(syncYtHostPosition);
-      return;
-    }
-
-    // Saved library mode: Saved tracks + presets + custom playlists
-    const allStreams = getUnifiedStreams();
     const pls = state.settings.streamPlaylists || [];
     if (
       state.activeStreamPlaylistId !== 'all'
@@ -4123,31 +3828,26 @@
         const addCur = $('stream-pl-add-current');
         if (addCur) addCur.classList.toggle('hidden', !activeStream);
         const mapped = (curPl.items || [])
-          .filter((it) => !isRemovedRadioItem(it))
+          .filter((it) => !isPrunedNonYouTubeStream(it))
           .map((it) => {
             const urlStr = String(it.url || (it.videoId ? `https://www.youtube.com/watch?v=${it.videoId}` : ''));
-            const isAudius = it.source === 'audius' || /audius\.co/i.test(urlStr);
-            const isSc = it.source === 'soundcloud' || /soundcloud\.com/i.test(urlStr);
-            const isDirect = Boolean(it.isDirectStream || isAudius || (!it.videoId && !it.playlistId && !it.channelId && !isSc && FocusAudio.isDirectAudioUrl && FocusAudio.isDirectAudioUrl(urlStr)));
-            const src = it.source || (isAudius ? 'audius' : (isSc ? 'soundcloud' : (isDirect ? 'direct' : 'youtube')));
-            const artist = it.artist || it.uploader || (isAudius ? 'Audius' : (isSc ? 'SoundCloud' : (isDirect ? 'Direct Audio' : 'YouTube')));
+            const artist = it.artist || it.uploader || 'YouTube';
             const dur = Number(it.durationSec || it.duration) || 0;
             return {
               id: it.id,
               kind: 'playlist-item',
-              source: src,
-              videoId: isDirect || isSc || isAudius ? null : (it.videoId || null),
-              playlistId: isDirect || isSc || isAudius ? null : (it.playlistId || null),
-              channelId: isDirect || isSc || isAudius ? null : (it.channelId || null),
-              title: it.title || (isAudius ? 'Audius Track' : (isSc ? 'SoundCloud Track' : (isDirect ? 'Direct Audio Stream' : 'YouTube Stream'))),
+              source: 'youtube',
+              videoId: it.videoId || null,
+              playlistId: it.playlistId || null,
+              channelId: it.channelId || null,
+              title: it.title || 'YouTube Stream',
               artist,
               sub: it.sub || [artist, dur > 0 ? fmtMinSec(dur) : ''].filter(Boolean).join(' · '),
               uploader: artist,
               artwork: it.artwork || it.thumbnailUrl || '',
               thumbnailUrl: it.thumbnailUrl || it.artwork || '',
               url: urlStr,
-              isLive: Boolean(it.isLive && !isAudius && !isSc),
-              isDirectStream: isDirect,
+              isLive: Boolean(it.isLive),
               durationSec: dur,
               addedAt: Number(it.addedAt) || 0
             };
@@ -4161,25 +3861,20 @@
       listEl.dataset.scopeKey = scopeKey;
       if (shownStreams.length === 0) {
         listEl.innerHTML = isPlaylistView
-          ? `<div class="empty-state" style="padding:28px 10px">No tracks in this playlist yet.<br/>Play a track and tap <strong>+ Current</strong>.</div>`
-          : `<div class="empty-state" style="padding:28px 10px">No saved tracks yet.<br/>Search Audius or SoundCloud and tap <strong>+ Save</strong>.</div>`;
+          ? `<div class="empty-state" style="padding:28px 10px">No streams in this playlist yet.<br/>Play a YouTube stream and tap <strong>+ Current</strong>.</div>`
+          : `<div class="empty-state" style="padding:28px 10px">No saved YouTube streams yet.<br/>Paste a YouTube or YouTube Music URL above and tap <strong>Load</strong>.</div>`;
       } else {
         listEl.innerHTML = shownStreams.map((item, idx) => {
-          const isDirect = Boolean(item.isDirectStream);
-          const isYt = item.source === 'youtube' && Boolean(item.videoId);
+          const isYt = Boolean(item.videoId);
           const isActive = Boolean(activeStream && ((item.videoId && activeStream.videoId === item.videoId) || (item.url && activeStream.url === item.url)));
           const chCount = isYt ? getEffectiveStreamChapters(item.videoId).length : 0;
           const thumbUrl = item.artwork || item.thumbnailUrl || (isYt ? `https://i.ytimg.com/vi/${item.videoId}/mqdefault.jpg` : '');
           const thumbHtml = thumbUrl
             ? `<img class="stream-thumb-mini" src="${escapeHtml(thumbUrl)}" alt="" loading="lazy" decoding="async" onerror="this.classList.add('hidden');if(this.nextElementSibling)this.nextElementSibling.classList.remove('hidden')" /><div class="audio-track-plate-mini stream-fallback-mini hidden" aria-hidden="true">${window.FocusIcons?.UI?.musicNote || ''}</div>`
             : `<div class="audio-track-plate-mini stream-fallback-mini" aria-hidden="true">${window.FocusIcons?.UI?.musicNote || ''}</div>`;
-          const badgeHtml = item.source === 'audius'
-            ? `<span class="stream-source-tag">AUDIUS</span>`
-            : (item.source === 'soundcloud'
-              ? `<span class="stream-source-tag">SC</span>`
-              : (chCount > 0
-                ? `<span class="audio-layer-badge tabular">${chCount} CH</span>`
-                : (isDirect ? `<span class="stream-source-tag">AUDIO</span>` : '')));
+          const badgeHtml = chCount > 0
+            ? `<span class="audio-layer-badge tabular">${chCount} CH</span>`
+            : '';
           const dragHandle = isReordering
             ? `<button type="button" class="reorder-handle" data-drag-handle="${escapeHtml(item.id)}" aria-label="Drag to reorder ${escapeHtml(item.title)}">⋮⋮</button>`
             : '';
@@ -4212,131 +3907,6 @@
     }
 
     requestAnimationFrame(syncYtHostPosition);
-  }
-
-  // ---------- EXTERNAL PLAYER COMPANION (SPOTIFY / YT MUSIC / APPLE MUSIC — NATIVE ANDROID ONLY) ----------
-  function getMediaCompanionPlugin() {
-    if (
-      window.Capacitor
-      && typeof window.Capacitor.isNativePlatform === 'function'
-      && window.Capacitor.isNativePlatform()
-      && window.Capacitor.Plugins
-      && window.Capacitor.Plugins.MediaCompanion
-    ) {
-      return window.Capacitor.Plugins.MediaCompanion;
-    }
-    return null;
-  }
-
-  function renderMediaCompanionCard(cs) {
-    const card = $('music-companion-card');
-    if (!card) return;
-    const plugin = getMediaCompanionPlugin();
-    if (!plugin) {
-      card.classList.add('hidden');
-      return;
-    }
-    card.classList.remove('hidden');
-
-    const appEl = $('music-companion-app');
-    const permEl = $('music-companion-perm');
-    const idleEl = $('music-companion-idle');
-    const nowEl = $('music-companion-now');
-    const artEl = $('music-companion-art');
-    const artFbEl = $('music-companion-art-fallback');
-    const trackEl = $('music-companion-track');
-    const artistEl = $('music-companion-artist');
-    const playBtn = $('music-companion-playpause');
-
-    const granted = Boolean(cs && cs.granted);
-    const active = Boolean(granted && cs && cs.active);
-
-    if (permEl) permEl.classList.toggle('hidden', granted);
-    if (idleEl) idleEl.classList.toggle('hidden', !granted || active);
-    if (nowEl) nowEl.classList.toggle('hidden', !active);
-    if (appEl) {
-      const appName = active ? String(cs.appName || '').trim() : '';
-      appEl.textContent = appName;
-      appEl.classList.toggle('hidden', !appName);
-    }
-
-    if (!active) return;
-
-    if (trackEl) trackEl.textContent = cs.title || 'Playing';
-    if (artistEl) {
-      artistEl.textContent = cs.artist || '';
-      artistEl.classList.toggle('hidden', !cs.artist);
-    }
-    if (artEl && artFbEl) {
-      const art = cs.artworkDataUrl || '';
-      if (art) {
-        if (artEl.getAttribute('src') !== art) artEl.src = art;
-        artEl.classList.remove('hidden');
-        artFbEl.classList.add('hidden');
-      } else {
-        artEl.removeAttribute('src');
-        artEl.classList.add('hidden');
-        artFbEl.classList.remove('hidden');
-      }
-    }
-    if (playBtn) {
-      const playing = Boolean(cs.isPlaying);
-      playBtn.setAttribute('aria-label', playing ? 'Pause external player' : 'Play external player');
-      if (window.FocusIcons && FocusIcons.UI) {
-        playBtn.innerHTML = playing ? FocusIcons.UI.pause : FocusIcons.UI.play;
-      } else {
-        playBtn.textContent = playing ? '⏸' : '▶';
-      }
-    }
-  }
-
-  let companionPollInFlight = false;
-  async function pollMediaCompanion() {
-    const plugin = getMediaCompanionPlugin();
-    if (!plugin || companionPollInFlight) return;
-    companionPollInFlight = true;
-    try {
-      const res = await plugin.getState();
-      state.companionState = res || { granted: false, active: false };
-      renderMediaCompanionCard(state.companionState);
-    } catch (_) {
-      renderMediaCompanionCard(state.companionState);
-    } finally {
-      companionPollInFlight = false;
-    }
-  }
-
-  function stopMediaCompanionPolling() {
-    if (state.companionPollTimer) {
-      clearInterval(state.companionPollTimer);
-      state.companionPollTimer = null;
-    }
-  }
-
-  function syncMediaCompanionPolling() {
-    const plugin = getMediaCompanionPlugin();
-    const shouldPoll = Boolean(plugin && state.view === 'music' && document.visibilityState === 'visible');
-    if (!plugin) {
-      const card = $('music-companion-card');
-      if (card) card.classList.add('hidden');
-      stopMediaCompanionPolling();
-      return;
-    }
-    renderMediaCompanionCard(state.companionState);
-    if (!shouldPoll) {
-      stopMediaCompanionPolling();
-      return;
-    }
-    if (!state.companionPollTimer) {
-      pollMediaCompanion();
-      state.companionPollTimer = setInterval(() => {
-        if (state.view === 'music' && document.visibilityState === 'visible') {
-          pollMediaCompanion();
-        } else {
-          stopMediaCompanionPolling();
-        }
-      }, 2500);
-    }
   }
 
   function renderMixRow(slot, trk, rendering, vol) {
@@ -4559,44 +4129,24 @@
     hideAllArt();
 
     if (activeStream) {
-      const isDirect = Boolean(activeStream.isDirectStream);
       const isYtStream = Boolean(activeStream.videoId || activeStream.playlistId || activeStream.channelId);
-      const src = activeStream.source || (
-        /audius\.co/i.test(activeStream.url || '') ? 'audius'
-          : (/soundcloud\.com/i.test(activeStream.url || '') ? 'soundcloud' : (isDirect ? 'direct' : 'youtube'))
-      );
-      if (src === 'audius') badgeLabel = 'AUDIUS · 320 KBPS';
-      else if (src === 'soundcloud') badgeLabel = 'SOUNDCLOUD';
-      else if (isDirect) badgeLabel = 'AUDIO STREAM';
-      else badgeLabel = activeStream.nativeEngine ? 'NATIVE AUDIO · AD-FREE' : 'YOUTUBE STREAM';
+      badgeLabel = activeStream.nativeEngine ? 'NATIVE AUDIO · AD-FREE' : 'YOUTUBE STREAM';
 
-      npTitleText = activeStream.title || (src === 'audius' ? 'Audius Track' : (src === 'soundcloud' ? 'SoundCloud Track' : (isDirect ? 'Audio Stream' : 'YouTube Stream')));
-      const streamChapters = (isDirect || !isYtStream) ? [] : getEffectiveStreamChapters(activeStream.videoId);
+      npTitleText = activeStream.title || 'YouTube Stream';
+      const streamChapters = !isYtStream ? [] : getEffectiveStreamChapters(activeStream.videoId);
       const curChIdx = streamChapters.length > 0 ? getActiveChapterIndex(streamChapters, activeStream.currentTime || 0) : -1;
       if (activeStream.loading) {
-        npSubText = src === 'audius'
-          ? 'Buffering Audius stream...'
-          : (src === 'soundcloud'
-            ? 'Loading SoundCloud track...'
-            : (isDirect
-              ? 'Connecting to audio stream...'
-              : (activeStream.nativeEngine ? 'Extracting ad-free audio stream...' : 'Connecting to YouTube player...')));
+        npSubText = activeStream.nativeEngine ? 'Extracting ad-free audio stream...' : 'Connecting to YouTube player...';
       } else if (curChIdx >= 0 && streamChapters[curChIdx]) {
         npSubText = `${activeStream.uploader || 'YouTube'} · ${streamChapters[curChIdx].title}`;
-      } else if (src === 'audius') {
-        npSubText = `${activeStream.uploader || 'Audius'} · Audius`;
-      } else if (src === 'soundcloud') {
-        npSubText = `${activeStream.uploader || 'SoundCloud'} · SoundCloud`;
-      } else if (isDirect) {
-        npSubText = `${activeStream.uploader || 'Direct Stream'} · ${activeStream.isLive ? 'Live' : 'Audio Stream'}`;
       } else {
         npSubText = `${activeStream.uploader || 'YouTube'} · ${activeStream.isLive ? 'Live' : 'Audio Stream'}`;
       }
 
       if (artStage) artStage.dataset.mode = 'stream';
       if (npStreamMedia) npStreamMedia.classList.remove('hidden');
-      if (slotEl) slotEl.classList.toggle('hidden', nativeMode || isDirect || !isYtStream);
-      if (ytUiBtn) ytUiBtn.classList.toggle('hidden', nativeMode || isDirect || !isYtStream);
+      if (slotEl) slotEl.classList.toggle('hidden', nativeMode || !isYtStream);
+      if (ytUiBtn) ytUiBtn.classList.toggle('hidden', nativeMode || !isYtStream);
       if (npStreamLive) npStreamLive.classList.toggle('hidden', !activeStream.isLive);
 
       const thumbUrl = getStreamThumbUrl(isYtStream ? activeStream.videoId : null, activeStream.thumbnailUrl || activeStream.artwork);
@@ -4619,7 +4169,7 @@
           setAmbientGlowColor('#7D95B2', 0.06);
         }
       }
-      renderEmbeddedChapters((isDirect || !isYtStream) ? null : activeStream);
+      renderEmbeddedChapters(!isYtStream ? null : activeStream);
     } else if (primaryTrk && primaryTrk.local) {
       badgeLabel = 'LOCAL';
       npTitleText = primaryTrk.name;
@@ -4749,12 +4299,8 @@
     const mixStreamMute = $('mix-stream-mute');
     if (activeStream) {
       mixMusicRow.classList.remove('hidden');
-      const mSrc = activeStream.source || (
-        /audius\.co/i.test(activeStream.url || '') ? 'audius'
-          : (/soundcloud\.com/i.test(activeStream.url || '') ? 'soundcloud' : (activeStream.isDirectStream ? 'direct' : 'youtube'))
-      );
-      $('mix-music-kind').textContent = mSrc === 'audius' ? 'Audius' : (mSrc === 'soundcloud' ? 'SoundCloud' : (mSrc === 'direct' ? 'Audio' : 'Stream'));
-      $('mix-music-name').textContent = activeStream.loading ? 'Loading...' : (activeStream.title || (activeStream.isDirectStream ? 'Audio Stream' : 'YouTube Stream'));
+      $('mix-music-kind').textContent = 'Stream';
+      $('mix-music-name').textContent = activeStream.loading ? 'Loading...' : (activeStream.title || 'YouTube Stream');
       const sVol = Math.round(activeStream.muted ? 0 : (activeStream.volume ?? 75));
       const mSlider = $('audio-music-vol');
       mSlider.value = sVol;
@@ -6038,7 +5584,6 @@
       if (document.visibilityState === 'hidden') {
         saveLastPlayback(true);
       }
-      syncMediaCompanionPolling();
     });
 
     // Keep persistent YT host aligned with #audio-stream-slot on resize, scroll, and tab animation end
@@ -6443,144 +5988,13 @@
       renderMusicView();
     });
 
-    // Stream tab bindings: Audius + SoundCloud search, Saved (N) library, URL paste & External Player Companion
-    const streamModeTabsEl = $('stream-mode-tabs');
-    if (streamModeTabsEl) {
-      streamModeTabsEl.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-stream-mode]');
-        if (!btn) return;
-        const mode = btn.dataset.streamMode;
-        if (mode === state.streamMode) return;
-        state.streamMode = mode;
-        if (mode === 'audius' || mode === 'soundcloud') {
-          const inp = $('stream-search-input');
-          if (inp) inp.value = state.streamSearchQuery[mode] || '';
-        }
-        renderStreamPanel();
-      });
-    }
-
-    const streamSearchForm = $('stream-search-form');
-    const streamSearchInput = $('stream-search-input');
-    const streamSearchClear = $('stream-search-clear');
-    if (streamSearchForm) {
-      streamSearchForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const mode = state.streamMode === 'soundcloud' ? 'soundcloud' : 'audius';
-        const q = (streamSearchInput && streamSearchInput.value) || '';
-        runStreamSearch(mode, q);
-      });
-    }
-    if (streamSearchInput) {
-      streamSearchInput.addEventListener('input', () => {
-        const mode = state.streamMode === 'soundcloud' ? 'soundcloud' : 'audius';
-        state.streamSearchQuery[mode] = streamSearchInput.value;
-        if (streamSearchClear) streamSearchClear.classList.toggle('hidden', !streamSearchInput.value.trim());
-      });
-    }
-    if (streamSearchClear) {
-      streamSearchClear.addEventListener('click', () => {
-        const mode = state.streamMode === 'soundcloud' ? 'soundcloud' : 'audius';
-        state.streamSearchQuery[mode] = '';
-        state.streamSearchResults[mode] = [];
-        state.streamSearchError[mode] = '';
-        state.streamSearchDone[mode] = false;
-        if (streamSearchInput) {
-          streamSearchInput.value = '';
-          streamSearchInput.focus();
-        }
-        renderStreamPanel();
-      });
-    }
-
-    const streamChipsEl = $('stream-search-chips');
-    if (streamChipsEl) {
-      streamChipsEl.addEventListener('click', (e) => {
-        const chip = e.target.closest('[data-stream-chip]');
-        if (!chip) return;
-        const mode = state.streamMode === 'soundcloud' ? 'soundcloud' : 'audius';
-        const q = chip.dataset.streamChip || '';
-        state.streamSearchQuery[mode] = q;
-        if (streamSearchInput) streamSearchInput.value = q;
-        runStreamSearch(mode, q);
-      });
-    }
-
-    const streamResultsEl = $('stream-search-results');
-    if (streamResultsEl) {
-      streamResultsEl.addEventListener('click', async (e) => {
-        const mode = state.streamMode === 'soundcloud' ? 'soundcloud' : 'audius';
-        const list = state.streamSearchResults[mode] || [];
-        const saveBtn = e.target.closest('[data-toggle-save-result]');
-        if (saveBtn) {
-          e.stopPropagation();
-          const idx = Number(saveBtn.dataset.toggleSaveResult);
-          const item = list[idx];
-          if (!item) return;
-          const savedNow = await toggleSavedStream(item);
-          saveBtn.classList.toggle('is-saved', savedNow);
-          saveBtn.textContent = savedNow ? 'Saved ✓' : '+ Save';
-          // Update Saved (N) pill count and top Stream tab count cleanly
-          renderStreamModeTabs();
-          return;
-        }
-        const playBtn = e.target.closest('[data-play-search-result]');
-        if (playBtn && window.FocusAudio) {
-          const idx = Number(playBtn.dataset.playSearchResult);
-          const item = list[idx];
-          if (item) {
-            await startStreamFromItem(item, { skipRemember: true });
-          }
-        }
-      });
-    }
-
-    // External Player Companion controls (native Android only)
-    const compConnectBtn = $('music-companion-connect');
-    if (compConnectBtn) {
-      compConnectBtn.addEventListener('click', async () => {
-        const plugin = getMediaCompanionPlugin();
-        if (!plugin || typeof plugin.openPermissionSettings !== 'function') return;
-        try { await plugin.openPermissionSettings(); } catch (_) {}
-      });
-    }
-    const sendCompanionAction = async (action) => {
-      const plugin = getMediaCompanionPlugin();
-      if (!plugin || typeof plugin.control !== 'function') return;
-      try {
-        await plugin.control({ action });
-        setTimeout(() => { pollMediaCompanion(); }, 260);
-      } catch (_) {}
-    };
-    const compPrevBtn = $('music-companion-prev');
-    if (compPrevBtn) compPrevBtn.addEventListener('click', () => sendCompanionAction('prev'));
-    const compPlayBtn = $('music-companion-playpause');
-    if (compPlayBtn) compPlayBtn.addEventListener('click', () => sendCompanionAction('playPause'));
-    const compNextBtn = $('music-companion-next');
-    if (compNextBtn) compNextBtn.addEventListener('click', () => sendCompanionAction('next'));
-
-    // URL paste bindings (SoundCloud, Audius, direct audio, or legacy YouTube)
+    // YouTube stream URL paste & retry bindings
     const loadStreamUrl = async (rawUrl) => {
       if (!window.FocusAudio) return;
       const parsed = FocusAudio.parseStreamUrl(rawUrl);
       if (!parsed) {
-        state.streamError = 'Enter a valid SoundCloud, Audius, direct audio, or YouTube URL.';
+        state.streamError = 'Enter a valid YouTube or YouTube Music URL.';
         renderStreamPanel();
-        return;
-      }
-      if (parsed.source === 'audius' && !parsed.isDirectStream && FocusAudio.resolveAudiusUrl) {
-        state.streamError = '';
-        const loadBtn = $('audio-stream-load');
-        if (loadBtn) { loadBtn.disabled = true; loadBtn.textContent = '...'; }
-        try {
-          const resolved = await FocusAudio.resolveAudiusUrl(parsed.url);
-          if (loadBtn) { loadBtn.disabled = false; loadBtn.textContent = 'Load'; }
-          await startStreamFromItem(resolved);
-        } catch (err) {
-          if (loadBtn) { loadBtn.disabled = false; loadBtn.textContent = 'Load'; }
-          state.streamError = (err && err.message) || 'Could not resolve Audius URL.';
-          renderStreamPanel();
-        }
         return;
       }
       await startStreamFromItem(parsed);
@@ -6603,7 +6017,7 @@
           ? { ...state.activeStream, forceReload: true }
           : (parsed ? { ...parsed, forceReload: true } : null);
         if (!target) {
-          state.streamError = 'Enter a valid SoundCloud, Audius, direct audio, or YouTube URL.';
+          state.streamError = 'Enter a valid YouTube or YouTube Music URL.';
           renderStreamPanel();
           return;
         }
@@ -6873,25 +6287,21 @@
       if (!Array.isArray(pl.items)) pl.items = [];
       const exists = pl.items.some((it) => (st.stream.videoId && it.videoId === st.stream.videoId) || (st.stream.url && it.url === st.stream.url));
       if (!exists) {
-        const isDirect = Boolean(st.stream.isDirectStream);
-        const src = st.stream.source || (isDirect ? 'direct' : 'youtube');
-        const srcLabel = src === 'audius' ? 'Audius' : (src === 'soundcloud' ? 'SoundCloud' : (isDirect ? 'Audio Stream' : 'YouTube'));
         pl.items.push({
           id: `si_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          videoId: isDirect ? null : (st.stream.videoId || null),
-          playlistId: isDirect ? null : (st.stream.playlistId || null),
-          channelId: isDirect ? null : (st.stream.channelId || null),
-          title: st.stream.title || (isDirect ? 'Audio Stream' : 'YouTube Stream'),
-          artist: st.stream.uploader || srcLabel,
-          uploader: st.stream.uploader || srcLabel,
-          sub: `${st.stream.uploader || srcLabel}${st.stream.duration > 0 ? ` · ${fmtMinSec(st.stream.duration)}` : ''}`,
+          videoId: st.stream.videoId || null,
+          playlistId: st.stream.playlistId || null,
+          channelId: st.stream.channelId || null,
+          title: st.stream.title || 'YouTube Stream',
+          artist: st.stream.uploader || 'YouTube',
+          uploader: st.stream.uploader || 'YouTube',
+          sub: `${st.stream.uploader || 'YouTube'}${st.stream.duration > 0 ? ` · ${fmtMinSec(st.stream.duration)}` : ''}`,
           artwork: st.stream.thumbnailUrl || '',
           thumbnailUrl: st.stream.thumbnailUrl || '',
           durationSec: Number(st.stream.duration) || 0,
-          source: src,
+          source: 'youtube',
           url: st.stream.url || '',
-          isLive: Boolean(st.stream.isLive),
-          isDirectStream: isDirect
+          isLive: Boolean(st.stream.isLive)
         });
         await FocusDB.saveSettings(state.settings);
       }

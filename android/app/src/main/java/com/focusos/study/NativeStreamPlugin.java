@@ -48,16 +48,13 @@ import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.MoreExecutors;
 
 import org.schabi.newpipe.extractor.Image;
-import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException;
 import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException;
-import org.schabi.newpipe.extractor.search.SearchExtractor;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.AudioTrackType;
 import org.schabi.newpipe.extractor.stream.DeliveryMethod;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
-import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.StreamSegment;
 import org.schabi.newpipe.extractor.stream.StreamType;
 import org.schabi.newpipe.extractor.stream.VideoStream;
@@ -180,20 +177,6 @@ public class NativeStreamPlugin extends Plugin {
         }
     }
 
-    private static boolean isSoundCloudUrl(@Nullable String rawUrl) {
-        if (rawUrl == null || rawUrl.isEmpty()) return false;
-        try {
-            Uri uri = Uri.parse(rawUrl);
-            String host = uri.getHost();
-            if (host != null) {
-                String h = host.toLowerCase(Locale.US);
-                return h.equals("soundcloud.com") || h.endsWith(".soundcloud.com");
-            }
-        } catch (Exception ignored) {
-        }
-        return rawUrl.toLowerCase(Locale.US).contains("soundcloud.com");
-    }
-
     private static boolean isDirectStreamUrl(@NonNull String rawUrl) {
         try {
             Uri uri = Uri.parse(rawUrl);
@@ -201,7 +184,7 @@ public class NativeStreamPlugin extends Plugin {
             if (scheme == null) return false;
             String s = scheme.toLowerCase(Locale.US);
             if (!"http".equals(s) && !"https".equals(s)) return false;
-            if (isYouTubeUrl(rawUrl) || isSoundCloudUrl(rawUrl)) return false;
+            if (isYouTubeUrl(rawUrl)) return false;
 
             String path = uri.getPath();
             String lowerPath = path != null ? path.toLowerCase(Locale.US) : "";
@@ -700,55 +683,6 @@ public class NativeStreamPlugin extends Plugin {
         return out;
     }
 
-    /**
-     * Ordered candidate URLs from a SoundCloud StreamInfo:
-     * strongly prefers PROGRESSIVE_HTTP audio streams sorted by highest bitrate (MP3 / M4A first),
-     * falling back to HLS audio/manifest only if no progressive stream is available.
-     */
-    private static List<ResolvedMedia> selectSoundCloudCandidates(StreamInfo info) {
-        List<ResolvedMedia> out = new ArrayList<>();
-        List<AudioStream> audioStreams = info.getAudioStreams();
-        if (audioStreams != null && !audioStreams.isEmpty()) {
-            List<AudioStream> usable = new ArrayList<>();
-            for (AudioStream s : audioStreams) {
-                if (s != null && s.getContent() != null && !s.getContent().isEmpty()) {
-                    usable.add(s);
-                }
-            }
-            usable.sort(Comparator.comparingInt((AudioStream s) -> {
-                int score = 0;
-                if (s.getDeliveryMethod() == DeliveryMethod.PROGRESSIVE_HTTP) {
-                    score += 10000;
-                }
-                int kbps = s.getAverageBitrate();
-                if (kbps > 0) {
-                    score += Math.min(1000, kbps) * 4;
-                }
-                String mime = s.getFormat() != null && s.getFormat().getMimeType() != null
-                        ? s.getFormat().getMimeType().toLowerCase(Locale.US)
-                        : "";
-                if (mime.contains("mpeg") || mime.contains("mp3")) {
-                    score += 3;
-                } else if (mime.contains("mp4") || mime.contains("m4a") || mime.contains("aac")) {
-                    score += 2;
-                } else if (mime.contains("opus") || mime.contains("ogg")) {
-                    score += 1;
-                }
-                return score;
-            }).reversed());
-            for (AudioStream s : usable) {
-                String mime = s.getFormat() != null ? s.getFormat().getMimeType() : null;
-                if (s.getDeliveryMethod() == DeliveryMethod.HLS
-                        && (mime == null || mime.isEmpty() || !mime.toLowerCase(Locale.US).contains("mpegurl"))) {
-                    mime = MimeTypes.APPLICATION_M3U8;
-                }
-                addUniqueCandidate(out, s.getContent(), mime);
-            }
-        }
-        addUniqueCandidate(out, info.getHlsUrl(), MimeTypes.APPLICATION_M3U8);
-        return out;
-    }
-
     private static String decodeDescriptionHtml(@NonNull String raw) {
         String pre = raw.replaceAll("(?i)<br\\s*/?>", "\n")
                 .replaceAll("(?i)</(p|div|li|tr)>", "\n");
@@ -960,29 +894,23 @@ public class NativeStreamPlugin extends Plugin {
             return;
         }
 
-        final boolean isSoundCloud = isSoundCloudUrl(trimmedUrl);
-
-        // User-initiated YouTube/SoundCloud extraction (IPv4 fallback retry applies to YouTube only)
+        // User-initiated YouTube extraction with 1-shot IPv4 fallback retry
         executor.execute(() -> {
             try {
                 OkHttpDownloader.initContext(getContext());
                 OkHttpDownloader.ensureInitialized();
                 StreamInfo info;
-                if (isSoundCloud) {
-                    info = StreamInfo.getInfo(ServiceList.SoundCloud, trimmedUrl);
-                } else {
+                try {
+                    info = StreamInfo.getInfo(ServiceList.YouTube, trimmedUrl);
+                } catch (Exception firstError) {
+                    if (seq != requestSeq || !isIpv4RetryableError(firstError)) {
+                        throw firstError;
+                    }
+                    OkHttpDownloader.setForceIpv4(true);
                     try {
                         info = StreamInfo.getInfo(ServiceList.YouTube, trimmedUrl);
-                    } catch (Exception firstError) {
-                        if (seq != requestSeq || !isIpv4RetryableError(firstError)) {
-                            throw firstError;
-                        }
-                        OkHttpDownloader.setForceIpv4(true);
-                        try {
-                            info = StreamInfo.getInfo(ServiceList.YouTube, trimmedUrl);
-                        } finally {
-                            OkHttpDownloader.setForceIpv4(false);
-                        }
+                    } finally {
+                        OkHttpDownloader.setForceIpv4(false);
                     }
                 }
                 if (seq != requestSeq) {
@@ -992,9 +920,7 @@ public class NativeStreamPlugin extends Plugin {
 
                 StreamType type = info.getStreamType();
                 boolean isLive = type == StreamType.LIVE_STREAM || type == StreamType.AUDIO_LIVE_STREAM;
-                List<ResolvedMedia> candidates = isSoundCloud
-                        ? selectSoundCloudCandidates(info)
-                        : selectPlayableCandidates(info, isLive);
+                List<ResolvedMedia> candidates = selectPlayableCandidates(info, isLive);
                 if (candidates.isEmpty()) {
                     isBuffering = false;
                     call.reject("No playable audio stream found — tap Retry");
@@ -1007,10 +933,10 @@ public class NativeStreamPlugin extends Plugin {
                 String videoId = info.getId() != null ? info.getId() : "";
                 String title = (titleOverride != null && !titleOverride.trim().isEmpty())
                         ? titleOverride.trim()
-                        : (info.getName() != null ? info.getName() : (isSoundCloud ? "SoundCloud Track" : "YouTube Stream"));
+                        : (info.getName() != null ? info.getName() : "YouTube Stream");
                 String uploader = info.getUploaderName() != null
                         ? info.getUploaderName()
-                        : (isSoundCloud ? "SoundCloud" : "YouTube");
+                        : "YouTube";
                 long durationSec = isLive ? 0L : Math.max(0L, info.getDuration());
                 String thumbUrl = pickBestThumbnail(info.getThumbnails());
                 JSArray chapters = extractChapters(info);
@@ -1079,9 +1005,6 @@ public class NativeStreamPlugin extends Plugin {
                         result.put("isLive", isLive);
                         result.put("thumbnailUrl", thumbUrl);
                         result.put("chapters", chapters);
-                        if (isSoundCloud) {
-                            result.put("source", "soundcloud");
-                        }
                         call.resolve(result);
                     });
                 }, errMsg -> {
@@ -1090,12 +1013,10 @@ public class NativeStreamPlugin extends Plugin {
                 });
             } catch (Exception e) {
                 if (seq == requestSeq) isBuffering = false;
-                boolean botCheck = !isSoundCloud && isBotCheckOrSignInError(e);
+                boolean botCheck = isBotCheckOrSignInError(e);
                 String friendly = botCheck
                         ? "YouTube requires sign-in to confirm you're not a bot"
-                        : toUserFriendlyError(e, isSoundCloud
-                                ? "Failed to extract SoundCloud stream — tap Retry"
-                                : "Failed to extract YouTube stream — tap Retry");
+                        : toUserFriendlyError(e, "Failed to extract YouTube stream — tap Retry");
                 JSObject errPayload = new JSObject();
                 errPayload.put("message", friendly);
                 if (botCheck) {
@@ -1640,65 +1561,6 @@ public class NativeStreamPlugin extends Plugin {
             signedIn = cookie != null && !cookie.trim().isEmpty();
         }
         call.resolve(new JSObject().put("signedIn", signedIn));
-    }
-
-    @PluginMethod
-    public void searchSoundCloud(PluginCall call) {
-        String query = call.getString("query", "");
-        if (query == null || query.trim().isEmpty()) {
-            call.reject("Missing search query");
-            return;
-        }
-        final String trimmedQuery = query.trim();
-        Integer limitParam = call.getInt("limit", 15);
-        final int limit = Math.max(1, Math.min(25, limitParam != null ? limitParam : 15));
-
-        executor.execute(() -> {
-            try {
-                OkHttpDownloader.initContext(getContext());
-                OkHttpDownloader.ensureInitialized();
-                SearchExtractor extractor = ServiceList.SoundCloud.getSearchExtractor(trimmedQuery);
-                extractor.fetchPage();
-                List<InfoItem> items = extractor.getInitialPage().getItems();
-                JSArray results = new JSArray();
-                if (items != null) {
-                    for (InfoItem rawItem : items) {
-                        if (results.length() >= limit) break;
-                        if (!(rawItem instanceof StreamInfoItem)) continue;
-                        StreamInfoItem item = (StreamInfoItem) rawItem;
-                        long duration = item.getDuration();
-                        if (duration <= 0L) continue;
-                        String itemUrl = item.getUrl();
-                        if (itemUrl == null || itemUrl.trim().isEmpty()) continue;
-
-                        String artwork = "";
-                        List<Image> thumbnails = item.getThumbnails();
-                        if (thumbnails != null && !thumbnails.isEmpty()) {
-                            Image firstThumb = thumbnails.get(0);
-                            if (firstThumb != null && firstThumb.getUrl() != null) {
-                                artwork = firstThumb.getUrl();
-                            }
-                        }
-
-                        String id = Integer.toHexString(itemUrl.hashCode());
-                        JSObject obj = new JSObject();
-                        obj.put("id", id);
-                        obj.put("title", item.getName() != null ? item.getName() : "");
-                        obj.put("artist", item.getUploaderName() != null ? item.getUploaderName() : "");
-                        obj.put("url", itemUrl);
-                        obj.put("duration", duration);
-                        obj.put("artwork", artwork);
-                        obj.put("source", "soundcloud");
-                        results.put(obj);
-                    }
-                }
-                call.resolve(new JSObject().put("results", results));
-            } catch (SearchExtractor.NothingFoundException ignored) {
-                call.resolve(new JSObject().put("results", new JSArray()));
-            } catch (Exception e) {
-                call.reject(toUserFriendlyError(e, "SoundCloud search failed"));
-            }
-        });
     }
 
     private static boolean safeDeleteInDir(@Nullable String path, @NonNull File allowedDir) {
