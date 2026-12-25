@@ -7662,3 +7662,150 @@ body:has(#local-batch-bar:not(.hidden)) #view-music {
   font-size: 11px;
   color: #FFFFFF;
 }
+
+/* === PHASE 1: MINIMAL UI ANIMATIONS === */
+:root {
+  --anim-fast: 130ms;
+  --anim-base: 160ms;
+  --anim-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Global kill-switch & reduced motion */
+html.no-animations,
+html.no-animations * {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Tactile tap feedback (excludes Zen Mode / AMOLED pixel-shift wrappers) */
+button:not(:disabled),
+.nav-tab,
+.settings-hub-row,
+.obs-btn,
+.set-obs-btn,
+.music-ctrl-icon-btn,
+.music-play-btn,
+.typo-pairing-card,
+.typo-font-tile-select {
+  transition: transform var(--anim-fast) var(--anim-ease),
+              opacity var(--anim-fast) var(--anim-ease);
+}
+
+body:not(.zen-mode) button:not(:disabled):active,
+body:not(.zen-mode) .nav-tab:active,
+body:not(.zen-mode) .settings-hub-row:active,
+body:not(.zen-mode) .obs-btn:active,
+body:not(.zen-mode) .set-obs-btn:active,
+body:not(.zen-mode) .music-ctrl-icon-btn:active,
+body:not(.zen-mode) .music-play-btn:active,
+body:not(.zen-mode) .typo-pairing-card:active,
+body:not(.zen-mode) .typo-font-tile-select:active {
+  transform: scale(0.97);
+}
+
+/* Smooth toggle switches */
+.set-toggle {
+  transition: background-color var(--anim-fast) var(--anim-ease),
+              border-color var(--anim-fast) var(--anim-ease);
+}
+
+.set-toggle-thumb {
+  transition: transform var(--anim-fast) var(--anim-ease);
+}
+
+/* Soft tab & Settings sub-page fade (opacity-only, safe for sticky/fixed) */
+@keyframes fos-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.view.active,
+.settings-subpage:not(.hidden) {
+  animation: fos-fade-in var(--anim-base) var(--anim-ease) both;
+}
+
+/* Compact Obsidian toast entrance (instant hide via .hidden) */
+@keyframes fos-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.obs-toast:not(.hidden) {
+  animation: fos-toast-in var(--anim-base) var(--anim-ease) both;
+}
+
+/* Timer state label & Play/Pause icon crossfade (never on ticking digits) */
+.timer-icon-fade,
+.timer-label-fade {
+  animation: fos-fade-in var(--anim-fast) var(--anim-ease) both;
+}
+
+/* Minimal 3-bar monochrome equalizer (scaleY only, paused when idle or hidden) */
+.music-eq-bars {
+  display: none;
+  align-items: flex-end;
+  gap: 2px;
+  height: 10px;
+  width: 10px;
+  flex-shrink: 0;
+}
+
+.music-eq-bar {
+  display: block;
+  width: 2px;
+  height: 10px;
+  background: currentColor;
+  transform-origin: bottom center;
+  transform: scaleY(0.35);
+  animation: fos-eq-bar 900ms var(--anim-ease) infinite alternate;
+  animation-play-state: paused;
+}
+
+.music-eq-bar:nth-child(2) {
+  animation-duration: 720ms;
+  animation-delay: -260ms;
+}
+
+.music-eq-bar:nth-child(3) {
+  animation-duration: 840ms;
+  animation-delay: -520ms;
+}
+
+@keyframes fos-eq-bar {
+  0% { transform: scaleY(0.28); }
+  50% { transform: scaleY(0.95); }
+  100% { transform: scaleY(0.42); }
+}
+
+.music-status-pill[data-status="playing"] .music-status-dot {
+  display: none;
+}
+
+.music-status-pill[data-status="playing"] .music-eq-bars {
+  display: inline-flex;
+}
+
+.music-status-pill[data-status="playing"] .music-eq-bar {
+  animation-play-state: running;
+}
+
+html.app-hidden .music-eq-bar,
+html.no-animations .music-eq-bar {
+  animation-play-state: paused !important;
+}
+

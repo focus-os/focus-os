@@ -136,6 +136,11 @@
             <div class="music-np-meta-right">
               <span class="music-status-pill" id="music-np-status-pill" data-status="off">
                 <span class="music-status-dot" aria-hidden="true"></span>
+                <span class="music-eq-bars" id="music-np-eq" aria-hidden="true">
+                  <span class="music-eq-bar"></span>
+                  <span class="music-eq-bar"></span>
+                  <span class="music-eq-bar"></span>
+                </span>
                 <span id="audio-now-playing">Off</span>
               </span>
               <a class="obs-btn music-np-open-ext hidden" id="audio-stream-open-ext" href="#" target="_blank" rel="noopener noreferrer">Open ↗</a>
@@ -485,6 +490,16 @@
                 <div class="settings-sub">Auto-enable Wake Lock + AMOLED pixel shift</div>
               </div>
               <button type="button" class="set-obs-btn" id="set-keep-awake">On</button>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-key">UI Animations</div>
+                <div class="settings-sub">Subtle motion on taps, tabs &amp; status changes</div>
+              </div>
+              <button type="button" class="set-toggle" id="set-toggle-animations" role="switch" aria-checked="true" aria-label="Toggle UI Animations">
+                <span class="set-toggle-thumb"></span>
+              </button>
             </div>
           </div>
 

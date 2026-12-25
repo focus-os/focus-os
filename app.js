@@ -434,6 +434,20 @@
     initIconsAndControls();
     bindEvents();
     applyTheme();
+    document.documentElement.classList.toggle('app-hidden', Boolean(document.hidden));
+    document.addEventListener('visibilitychange', () => {
+      document.documentElement.classList.toggle('app-hidden', Boolean(document.hidden));
+    });
+    const setAnimToggle = $('set-toggle-animations');
+    if (setAnimToggle && !setAnimToggle.dataset.bound) {
+      setAnimToggle.dataset.bound = '1';
+      setAnimToggle.addEventListener('click', async () => {
+        if (!state.settings) return;
+        state.settings.enableAnimations = state.settings.enableAnimations === false;
+        applyTheme();
+        await FocusDB.saveSettings(state.settings);
+      });
+    }
     if (window.FocusFonts) {
       await FocusFonts.refreshCustomFontsMeta();
       await FocusFonts.applyTypography(state.settings.typography, { onAfterApply: reflowAfterFontChange });
@@ -542,6 +556,7 @@
     if (typeof state.settings.enableEffectiveHours !== 'boolean') state.settings.enableEffectiveHours = true;
     if (typeof state.settings.enableGhostMode !== 'boolean') state.settings.enableGhostMode = true;
     if (typeof state.settings.enablePeakHours !== 'boolean') state.settings.enablePeakHours = true;
+    if (typeof state.settings.enableAnimations !== 'boolean') state.settings.enableAnimations = true;
     if (![4, 5, 6].includes(Number(state.settings.flowtimeDivisor))) state.settings.flowtimeDivisor = 5;
     if (!['off', 'yesterday', 'best'].includes(state.settings.ghostMode)) state.settings.ghostMode = 'off';
     if (!state.running && typeof state.settings.timerMode === 'string') {
@@ -604,6 +619,10 @@
     document.documentElement.style.setProperty('--step-line', activeCol);
     document.documentElement.style.setProperty('--step-line-glow', hexToGlow(activeCol));
     document.body.classList.toggle('step-line-white', activeCol.toUpperCase() === '#FFFFFF');
+    const animEnabled = state.settings.enableAnimations !== false;
+    document.documentElement.classList.toggle('no-animations', !animEnabled);
+    const animToggle = $('set-toggle-animations');
+    if (animToggle) animToggle.setAttribute('aria-checked', String(animEnabled));
   }
 
   // ---------- ZEN MODE & AMOLED PIXEL SHIFT ----------
@@ -1351,6 +1370,15 @@
   const TIMER_PLAY_ICON = '<svg class="timer-toggle-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7,4 20,12 7,20"/></svg>';
   const TIMER_PAUSE_ICON = '<svg class="timer-toggle-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="0.5"/><rect x="14" y="4" width="4" height="16" rx="0.5"/></svg>';
 
+  function setTimerStateLabel(text) {
+    const el = $('timer-state-label');
+    if (!el || el.textContent === text) return;
+    el.textContent = text;
+    el.classList.remove('timer-label-fade');
+    void el.offsetWidth;
+    el.classList.add('timer-label-fade');
+  }
+
   function syncTimerToggleButton() {
     const btn = $('timer-btn-toggle');
     if (!btn) return;
@@ -1360,6 +1388,8 @@
     if (btn.dataset.timerState !== nextState || !btn.querySelector('svg')) {
       btn.dataset.timerState = nextState;
       btn.innerHTML = isRunning ? TIMER_PAUSE_ICON : TIMER_PLAY_ICON;
+      const svg = btn.querySelector('svg');
+      if (svg) svg.classList.add('timer-icon-fade');
     }
     btn.classList.toggle('is-running', isRunning);
     btn.setAttribute('aria-pressed', String(isRunning));
@@ -1588,7 +1618,7 @@
           handlePomodoroComplete();
           return;
         }
-        $('timer-state-label').textContent = state.running.pomoPhase === 'work' ? 'Focusing · Pomodoro' : 'Break · Pomodoro';
+        setTimerStateLabel(state.running.pomoPhase === 'work' ? 'Focusing · Pomodoro' : 'Break · Pomodoro');
         renderTimer($('timer-display'), fmtHMS(Math.ceil(remMs / 1000)));
       } else if (state.running.mode === 'flowtime' && state.running.pomoPhase === 'break') {
         const remMs = (state.running.targetMs || 0) - elapsedMs;
@@ -1596,29 +1626,29 @@
           handlePomodoroComplete();
           return;
         }
-        $('timer-state-label').textContent = 'Break · Flowtime';
+        setTimerStateLabel('Break · Flowtime');
         renderTimer($('timer-display'), fmtHMS(Math.ceil(remMs / 1000)));
       } else if (state.running.mode === 'flowtime') {
-        $('timer-state-label').textContent = 'Focusing · Flowtime';
+        setTimerStateLabel('Focusing · Flowtime');
         renderTimer($('timer-display'), fmtHMS(elapsedMs / 1000));
         if (earnedEl) {
           earnedEl.textContent = `Earned break: ${getFlowtimeEarnedMin(elapsedMs)}m`;
           showEarned = true;
         }
       } else {
-        $('timer-state-label').textContent = 'Focusing';
+        setTimerStateLabel('Focusing');
         renderTimer($('timer-display'), fmtHMS(elapsedMs / 1000));
       }
     } else {
       if (state.timerMode === 'pomodoro') {
         const mins = state.pomoPhase === 'work' ? state.settings.pomoWorkMin : state.settings.pomoBreakMin;
-        $('timer-state-label').textContent = state.pomoPhase === 'work' ? 'Pomodoro Ready' : 'Break Ready';
+        setTimerStateLabel(state.pomoPhase === 'work' ? 'Pomodoro Ready' : 'Break Ready');
         renderTimer($('timer-display'), fmtHMS(mins * 60));
       } else if (state.timerMode === 'flowtime') {
-        $('timer-state-label').textContent = 'Flowtime Ready';
+        setTimerStateLabel('Flowtime Ready');
         renderTimer($('timer-display'), '0:00:00');
       } else {
-        $('timer-state-label').textContent = 'Ready';
+        setTimerStateLabel('Ready');
         renderTimer($('timer-display'), '0:00:00');
       }
     }
