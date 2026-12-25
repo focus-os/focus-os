@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(KeepAwakePlugin.class);
         registerPlugin(NativeStreamPlugin.class);
         registerPlugin(FocusNativePlugin.class);
+        registerPlugin(MediaCompanionPlugin.class);
         super.onCreate(savedInstanceState);
 
         Window window = getWindow();
