@@ -48,6 +48,8 @@ import com.google.common.util.concurrent.MoreExecutors;
 
 import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.extractor.ServiceList;
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException;
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.AudioTrackType;
 import org.schabi.newpipe.extractor.stream.DeliveryMethod;
@@ -156,6 +158,112 @@ public class NativeStreamPlugin extends Plugin {
             cur = cur.getCause();
         }
         return -1;
+    }
+
+    private static boolean isYouTubeUrl(@NonNull String rawUrl) {
+        try {
+            Uri uri = Uri.parse(rawUrl);
+            String host = uri.getHost();
+            if (host == null || host.isEmpty()) return false;
+            String h = host.toLowerCase(Locale.US);
+            return h.equals("youtube.com") || h.endsWith(".youtube.com")
+                    || h.equals("youtu.be") || h.endsWith(".youtu.be")
+                    || h.equals("youtube-nocookie.com") || h.endsWith(".youtube-nocookie.com")
+                    || h.equals("googlevideo.com") || h.endsWith(".googlevideo.com")
+                    || h.equals("yt.be") || h.endsWith(".yt.be");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isDirectStreamUrl(@NonNull String rawUrl) {
+        try {
+            Uri uri = Uri.parse(rawUrl);
+            String scheme = uri.getScheme();
+            if (scheme == null) return false;
+            String s = scheme.toLowerCase(Locale.US);
+            if (!"http".equals(s) && !"https".equals(s)) return false;
+            if (isYouTubeUrl(rawUrl)) return false;
+
+            String path = uri.getPath();
+            String lowerPath = path != null ? path.toLowerCase(Locale.US) : "";
+            String lowerUrl = rawUrl.toLowerCase(Locale.US);
+            if (lowerPath.endsWith(".mp3") || lowerPath.endsWith(".aac")
+                    || lowerPath.endsWith(".m4a") || lowerPath.endsWith(".ogg")
+                    || lowerPath.endsWith(".oga") || lowerPath.endsWith(".opus")
+                    || lowerPath.endsWith(".m3u8")) {
+                return true;
+            }
+            // Icecast / Shoutcast HTTP(S) radio streams
+            if (uri.getPort() > 0 && uri.getPort() != 80 && uri.getPort() != 443) {
+                return true;
+            }
+            String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.US) : "";
+            return host.startsWith("ice") || host.contains("stream") || host.contains("radio")
+                    || host.contains("shoutcast") || host.contains("icecast")
+                    || lowerPath.contains("/stream") || lowerPath.contains("/live")
+                    || lowerPath.contains("/radio") || lowerPath.contains("/listen")
+                    || lowerPath.contains("/icecast") || lowerPath.contains("/shoutcast")
+                    || lowerPath.contains("/mp3") || lowerPath.contains("/aac")
+                    || lowerPath.contains("/ogg") || lowerUrl.contains(";stream");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isStaticAudioFileExtension(@NonNull String rawUrl) {
+        try {
+            String path = Uri.parse(rawUrl).getPath();
+            String lowerPath = path != null ? path.toLowerCase(Locale.US) : "";
+            return lowerPath.endsWith(".mp3") || lowerPath.endsWith(".aac")
+                    || lowerPath.endsWith(".m4a") || lowerPath.endsWith(".ogg")
+                    || lowerPath.endsWith(".oga") || lowerPath.endsWith(".opus");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isBotCheckOrSignInError(@Nullable Throwable error) {
+        Throwable cur = error;
+        int depth = 0;
+        while (cur != null && depth++ < 8) {
+            if (cur instanceof SignInConfirmNotBotException || cur instanceof ReCaptchaException) {
+                return true;
+            }
+            String m = cur.getMessage();
+            if (m != null) {
+                String lower = m.toLowerCase(Locale.US);
+                if (lower.contains("sign in to confirm")
+                        || lower.contains("not a bot")
+                        || lower.contains("recaptcha")) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    private static boolean isIpv4RetryableError(@Nullable Throwable error) {
+        if (error == null) return false;
+        if (isBotCheckOrSignInError(error)) return true;
+        int code = findHttpStatusCode(error);
+        if (code == 403 || code == 429) return true;
+        Throwable cur = error;
+        int depth = 0;
+        while (cur != null && depth++ < 8) {
+            String m = cur.getMessage();
+            if (m != null) {
+                String lower = m.toLowerCase(Locale.US);
+                if (lower.contains("response code: 403") || lower.contains("response code: 429")
+                        || lower.contains("http 403") || lower.contains("http 429")
+                        || lower.contains("got 403") || lower.contains("got 429")) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+        }
+        return false;
     }
 
     private static String toUserFriendlyError(@Nullable Throwable error, @Nullable String fallback) {
@@ -289,11 +397,37 @@ public class NativeStreamPlugin extends Plugin {
             notifyListeners("error", payload);
             emitStateChange(false);
         }
+
+        @Override
+        public void onMediaMetadataChanged(@NonNull MediaMetadata mediaMetadata) {
+            if (!hasActiveTrack || !"stream".equals(currentSourceMode)) return;
+            boolean changed = false;
+            CharSequence rawTitle = mediaMetadata.title;
+            if (rawTitle != null) {
+                String nextTitle = rawTitle.toString().trim();
+                if (!nextTitle.isEmpty() && !nextTitle.equals(currentTitle)) {
+                    currentTitle = nextTitle;
+                    changed = true;
+                }
+            }
+            CharSequence rawArtist = mediaMetadata.artist;
+            if (rawArtist != null) {
+                String nextArtist = rawArtist.toString().trim();
+                if (!nextArtist.isEmpty() && !nextArtist.equals(currentUploader)) {
+                    currentUploader = nextArtist;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                emitStateChange(false);
+            }
+        }
     };
 
     @Override
     public void load() {
         super.load();
+        OkHttpDownloader.initContext(getContext());
         FocusAudioService.setMediaActionListener(action -> mainHandler.post(() -> {
             if (!hasActiveTrack && ("play".equals(action) || "pause".equals(action))) return;
             JSObject payload = new JSObject();
@@ -653,21 +787,131 @@ public class NativeStreamPlugin extends Plugin {
     public void loadAndPlay(PluginCall call) {
         String url = call.getString("url", "");
         if (url == null || url.trim().isEmpty()) {
-            call.reject("Missing YouTube URL");
+            call.reject("Missing stream URL");
             return;
         }
+        final String trimmedUrl = url.trim();
         double startAtSec = call.getDouble("startAtSec", 0.0);
         String titleOverride = call.getString("titleOverride", "");
+        String uploaderOverride = call.getString("uploader", "");
+        String thumbOverride = call.getString("thumbnailUrl", "");
+        Boolean isDirectParam = call.getBoolean("isDirectStream", false);
+        Boolean isLiveParam = call.getBoolean("isLive", null);
+        final boolean isDirect = Boolean.TRUE.equals(isDirectParam) || isDirectStreamUrl(trimmedUrl);
         final int seq = ++requestSeq;
 
         requestNotificationsIfNeeded();
         isBuffering = true;
 
-        // STRICT SINGLE-SHOT EXTRACTION: never auto-retry StreamInfo.getInfo(...)
+        if (isDirect) {
+            final boolean isLive = isLiveParam != null
+                    ? isLiveParam
+                    : !isStaticAudioFileExtension(trimmedUrl);
+            String fallbackHost = "";
+            try {
+                String parsedHost = Uri.parse(trimmedUrl).getHost();
+                if (parsedHost != null) fallbackHost = parsedHost;
+            } catch (Exception ignored) {
+            }
+            final String directTitle = (titleOverride != null && !titleOverride.trim().isEmpty())
+                    ? titleOverride.trim()
+                    : (isLive ? "Live Radio" : (!fallbackHost.isEmpty() ? fallbackHost : "Audio Stream"));
+            final String directUploader = (uploaderOverride != null && !uploaderOverride.trim().isEmpty())
+                    ? uploaderOverride.trim()
+                    : (!fallbackHost.isEmpty() ? fallbackHost : "Direct Stream");
+            final String directThumb = thumbOverride != null ? thumbOverride.trim() : "";
+
+            ensureMediaController(() -> {
+                if (seq != requestSeq) {
+                    call.resolve(new JSObject().put("cancelled", true));
+                    return;
+                }
+                mainHandler.post(() -> {
+                    if (attachedPlayer == null) {
+                        isBuffering = false;
+                        call.reject("Player unavailable");
+                        return;
+                    }
+                    currentSourceMode = "stream";
+                    currentTrackId = trimmedUrl;
+                    currentArtworkPath = "";
+                    currentVideoId = "";
+                    currentTitle = directTitle;
+                    currentUploader = directUploader;
+                    currentThumbnailUrl = directThumb;
+                    currentDurationSec = 0L;
+                    currentIsLive = isLive;
+                    hasActiveTrack = true;
+                    isBuffering = true;
+
+                    fallbackCandidate = null;
+                    fallbackAttempted = true;
+                    pendingStartAtMs = (!isLive && startAtSec > 0.0) ? (long) (startAtSec * 1000.0) : 0L;
+                    currentMediaId = trimmedUrl;
+
+                    MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
+                            .setTitle(directTitle)
+                            .setArtist(directUploader)
+                            .setAlbumTitle("Focus OS");
+                    if (!directThumb.isEmpty()) {
+                        metaBuilder.setArtworkUri(Uri.parse(directThumb));
+                    }
+                    currentMediaMetadata = metaBuilder.build();
+
+                    MediaItem directItem = MediaItem.fromUri(trimmedUrl)
+                            .buildUpon()
+                            .setMediaId(currentMediaId)
+                            .setMediaMetadata(currentMediaMetadata)
+                            .build();
+
+                    attachedPlayer.setRepeatMode(Player.REPEAT_MODE_OFF);
+                    attachedPlayer.setMediaItem(directItem);
+                    applyVolumeLocked(attachedPlayer);
+                    if (pendingStartAtMs > 0L) {
+                        attachedPlayer.seekTo(pendingStartAtMs);
+                    }
+                    attachedPlayer.prepare();
+                    attachedPlayer.setPlayWhenReady(true);
+                    startPolling();
+                    emitStateChange(false);
+
+                    JSObject result = new JSObject();
+                    result.put("videoId", "");
+                    result.put("title", directTitle);
+                    result.put("uploader", directUploader);
+                    result.put("durationSec", 0L);
+                    result.put("isLive", isLive);
+                    result.put("thumbnailUrl", directThumb);
+                    result.put("chapters", new JSArray());
+                    result.put("isDirectStream", true);
+                    call.resolve(result);
+                });
+            }, errMsg -> {
+                isBuffering = false;
+                call.reject(errMsg);
+            });
+            return;
+        }
+
+        // User-initiated YouTube extraction with at most 1 IPv4-only fallback retry on bot-check/403/429
         executor.execute(() -> {
             try {
+                OkHttpDownloader.initContext(getContext());
                 OkHttpDownloader.ensureInitialized();
-                StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, url.trim());
+                StreamInfo info;
+                try {
+                    info = StreamInfo.getInfo(ServiceList.YouTube, trimmedUrl);
+                } catch (Exception firstError) {
+                    if (seq != requestSeq || !isIpv4RetryableError(firstError)) {
+                        throw firstError;
+                    }
+                    OkHttpDownloader.setForceIpv4(true);
+                    try {
+                        info = StreamInfo.getInfo(ServiceList.YouTube, trimmedUrl);
+                    } finally {
+                        OkHttpDownloader.setForceIpv4(false);
+                    }
+                }
                 if (seq != requestSeq) {
                     call.resolve(new JSObject().put("cancelled", true));
                     return;
@@ -720,7 +964,7 @@ public class NativeStreamPlugin extends Plugin {
                         fallbackCandidate = secondary;
                         fallbackAttempted = false;
                         pendingStartAtMs = (!isLive && startAtSec > 0.0) ? (long) (startAtSec * 1000.0) : 0L;
-                        currentMediaId = videoId.isEmpty() ? url : videoId;
+                        currentMediaId = videoId.isEmpty() ? trimmedUrl : videoId;
 
                         MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
                                 .setTitle(title)
@@ -766,12 +1010,22 @@ public class NativeStreamPlugin extends Plugin {
                 });
             } catch (Exception e) {
                 if (seq == requestSeq) isBuffering = false;
-                String friendly = toUserFriendlyError(e, "Failed to extract YouTube stream — tap Retry");
+                boolean botCheck = isBotCheckOrSignInError(e);
+                String friendly = botCheck
+                        ? "YouTube requires sign-in to confirm you're not a bot"
+                        : toUserFriendlyError(e, "Failed to extract YouTube stream — tap Retry");
                 JSObject errPayload = new JSObject();
                 errPayload.put("message", friendly);
+                if (botCheck) {
+                    errPayload.put("code", "BOT_CHECK");
+                }
                 errPayload.put("videoId", currentVideoId != null ? currentVideoId : "");
                 notifyListeners("error", errPayload);
-                call.reject(friendly);
+                if (botCheck) {
+                    call.reject(friendly, "BOT_CHECK");
+                } else {
+                    call.reject(friendly);
+                }
             }
         });
     }

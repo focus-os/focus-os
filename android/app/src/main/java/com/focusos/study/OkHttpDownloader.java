@@ -1,5 +1,8 @@
 package com.focusos.study;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+
 import androidx.annotation.NonNull;
 
 import org.schabi.newpipe.extractor.NewPipe;
@@ -9,10 +12,16 @@ import org.schabi.newpipe.extractor.downloader.Response;
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException;
 
 import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import okhttp3.Dns;
+import okhttp3.Interceptor;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.RequestBody;
@@ -22,11 +31,61 @@ public final class OkHttpDownloader extends Downloader {
     public static final String USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
     public static final String ACCEPT_LANGUAGE = "en-US,en;q=0.9";
+    public static final String PREFS_NAME = "focus_os_native_prefs";
+    public static final String PREF_YT_AUTH_COOKIE = "yt_auth_cookie";
+
+    private static final Dns IPV4_ONLY_DNS = hostname -> {
+        List<InetAddress> addresses = Dns.SYSTEM.lookup(hostname);
+        List<InetAddress> ipv4 = new ArrayList<>();
+        for (InetAddress address : addresses) {
+            if (address instanceof Inet4Address) {
+                ipv4.add(address);
+            }
+        }
+        return ipv4.isEmpty() ? addresses : ipv4;
+    };
+
+    private static final ThreadLocal<Boolean> FORCE_IPV4 = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private static volatile OkHttpDownloader instance;
     private static volatile boolean initialized = false;
+    private static volatile Context appContext;
+
+    private static final Interceptor YT_COOKIE_INTERCEPTOR = chain -> {
+        okhttp3.Request original = chain.request();
+        if (!isYouTubeOrGoogleVideoHost(original.url().host())) {
+            return chain.proceed(original);
+        }
+        String storedCookie = getStoredYouTubeCookie();
+        if (storedCookie.isEmpty()) {
+            return chain.proceed(original);
+        }
+        List<String> existingList = original.headers("Cookie");
+        StringBuilder merged = new StringBuilder();
+        boolean alreadyContains = false;
+        if (existingList != null) {
+            for (String value : existingList) {
+                if (value == null) continue;
+                String trimmed = value.trim();
+                if (trimmed.isEmpty()) continue;
+                if (trimmed.contains(storedCookie)) alreadyContains = true;
+                if (merged.length() > 0) merged.append("; ");
+                merged.append(trimmed);
+            }
+        }
+        if (alreadyContains) {
+            return chain.proceed(original);
+        }
+        if (merged.length() > 0) merged.append("; ");
+        merged.append(storedCookie);
+        okhttp3.Request updated = original.newBuilder()
+                .header("Cookie", merged.toString())
+                .build();
+        return chain.proceed(updated);
+    };
 
     private final OkHttpClient client;
+    private final OkHttpClient ipv4Client;
 
     private OkHttpDownloader() {
         this.client = new OkHttpClient.Builder()
@@ -35,6 +94,10 @@ public final class OkHttpDownloader extends Downloader {
                 .writeTimeout(15, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)
+                .addNetworkInterceptor(YT_COOKIE_INTERCEPTOR)
+                .build();
+        this.ipv4Client = this.client.newBuilder()
+                .dns(IPV4_ONLY_DNS)
                 .build();
     }
 
@@ -49,10 +112,51 @@ public final class OkHttpDownloader extends Downloader {
         return getInstance().client;
     }
 
+    public static OkHttpClient getIpv4Client() {
+        return getInstance().ipv4Client;
+    }
+
+    public static void initContext(Context context) {
+        if (context != null) {
+            appContext = context.getApplicationContext();
+        }
+    }
+
+    public static void setForceIpv4(boolean force) {
+        if (force) {
+            FORCE_IPV4.set(Boolean.TRUE);
+        } else {
+            FORCE_IPV4.remove();
+        }
+    }
+
+    public static boolean isForceIpv4() {
+        return Boolean.TRUE.equals(FORCE_IPV4.get());
+    }
+
     public static synchronized void ensureInitialized() {
         if (initialized) return;
         NewPipe.init(getInstance());
         initialized = true;
+    }
+
+    private static boolean isYouTubeOrGoogleVideoHost(String host) {
+        if (host == null || host.isEmpty()) return false;
+        String h = host.toLowerCase(Locale.US);
+        return h.equals("youtube.com") || h.endsWith(".youtube.com")
+                || h.equals("googlevideo.com") || h.endsWith(".googlevideo.com");
+    }
+
+    private static String getStoredYouTubeCookie() {
+        Context ctx = appContext;
+        if (ctx == null) return "";
+        try {
+            SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            String cookie = prefs.getString(PREF_YT_AUTH_COOKIE, "");
+            return cookie != null ? cookie.trim() : "";
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private static boolean hasHeaderIgnoreCase(Map<String, List<String>> headers, String name) {
@@ -122,7 +226,8 @@ public final class OkHttpDownloader extends Downloader {
             }
         }
 
-        try (okhttp3.Response response = client.newCall(builder.build()).execute()) {
+        OkHttpClient activeClient = isForceIpv4() ? ipv4Client : client;
+        try (okhttp3.Response response = activeClient.newCall(builder.build()).execute()) {
             if (response.code() == 429) {
                 throw new ReCaptchaException("reCaptcha Challenge requested", url);
             }
