@@ -18,6 +18,7 @@ import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.text.Html;
 import android.util.Base64;
+import android.webkit.CookieManager;
 import android.webkit.MimeTypeMap;
 
 import androidx.activity.result.ActivityResult;
@@ -1500,6 +1501,64 @@ public class NativeStreamPlugin extends Plugin {
         res.put("deletedAudio", deletedAudio);
         res.put("deletedArtwork", deletedArtwork);
         call.resolve(res);
+    }
+
+    @PluginMethod
+    public void loginYouTube(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            call.resolve(new JSObject().put("signedIn", false));
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) {
+                call.resolve(new JSObject().put("signedIn", false));
+                return;
+            }
+            new YouTubeAuthDialog(activity, signedIn ->
+                    call.resolve(new JSObject().put("signedIn", signedIn))
+            ).show();
+        });
+    }
+
+    @PluginMethod
+    public void logoutYouTube(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx != null) {
+            ctx.getApplicationContext()
+                    .getSharedPreferences(YouTubeAuthDialog.PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .remove(YouTubeAuthDialog.KEY_YT_AUTH_COOKIE)
+                    .apply();
+        }
+        Runnable clearAndResolve = () -> {
+            try {
+                CookieManager cookieManager = CookieManager.getInstance();
+                cookieManager.removeAllCookies(null);
+                cookieManager.flush();
+            } catch (Throwable ignored) {
+            }
+            call.resolve(new JSObject().put("signedIn", false));
+        };
+        Activity activity = getActivity();
+        if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
+            activity.runOnUiThread(clearAndResolve);
+        } else {
+            clearAndResolve.run();
+        }
+    }
+
+    @PluginMethod
+    public void getYouTubeAuthStatus(PluginCall call) {
+        boolean signedIn = false;
+        Context ctx = getContext();
+        if (ctx != null) {
+            String cookie = ctx.getApplicationContext()
+                    .getSharedPreferences(YouTubeAuthDialog.PREFS_NAME, Context.MODE_PRIVATE)
+                    .getString(YouTubeAuthDialog.KEY_YT_AUTH_COOKIE, "");
+            signedIn = cookie != null && !cookie.trim().isEmpty();
+        }
+        call.resolve(new JSObject().put("signedIn", signedIn));
     }
 
     private static boolean safeDeleteInDir(@Nullable String path, @NonNull File allowedDir) {
