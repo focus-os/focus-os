@@ -58,7 +58,7 @@
     playbackQueue: window.FocusQueue
       ? window.FocusQueue.createEmptyQueue({ scope: 'single', shuffle: false, loopMode: 'off' })
       : { scope: 'single', playlistId: null, baseOrder: [], playOrder: [], currentIndex: -1, shuffle: false, loopMode: 'off' },
-    activeStreamPlaylistId: 'all',
+    activeStreamPlaylistId: 'youtube',
     streamChaptersMap: {},  // videoId -> [{ timeSec, title }] (user-saved overrides in IndexedDB)
     autoStreamChaptersMap: {}, // videoId -> [{ timeSec, title }] (auto-extracted by NativeStream)
     isScrubbingStream: false,
@@ -251,6 +251,7 @@
           const top = openModals[openModals.length - 1];
           if (top.id === 'modal-audio') closeAudioModal();
           else if (top.id === 'modal-queue') closeQueueModal();
+          else if (top.id === 'yt-signin-success-modal') closeYtSignInSuccessModal();
           else top.classList.add('hidden');
           return;
         }
@@ -497,8 +498,8 @@
     if (!state.settings.musicSortPrefs || typeof state.settings.musicSortPrefs !== 'object') {
       state.settings.musicSortPrefs = {};
     }
-    if (!state.activeStreamPlaylistId) {
-      state.activeStreamPlaylistId = 'all';
+    if (!state.activeStreamPlaylistId || state.activeStreamPlaylistId === 'all') {
+      state.activeStreamPlaylistId = 'youtube';
     }
     if (!state.subjects.find((s) => s.id === state.settings.activeSubjectId) && state.subjects[0]) {
       state.settings.activeSubjectId = state.subjects[0].id;
@@ -3716,21 +3717,28 @@
     if (restoreBtn) restoreBtn.classList.toggle('hidden', dismissed.size === 0);
 
     const allStreams = getUnifiedStreams();
-    const radioStreams = allStreams.filter((x) => x.kind === 'radio');
+    const youtubeStreams = allStreams.filter((x) => !x.isDirectStream);
+    const radioStreams = allStreams.filter((x) => Boolean(x.isDirectStream));
     const pls = state.settings.streamPlaylists || [];
     if (
-      state.activeStreamPlaylistId !== 'all'
+      state.activeStreamPlaylistId !== 'youtube'
       && state.activeStreamPlaylistId !== 'radio'
       && !pls.find((p) => p.id === state.activeStreamPlaylistId)
     ) {
-      state.activeStreamPlaylistId = 'all';
+      state.activeStreamPlaylistId = 'youtube';
     }
 
-    // Filter pill row: All (N) + Radio (8) + custom stream playlists
+    if (urlInput) {
+      urlInput.placeholder = state.activeStreamPlaylistId === 'radio'
+        ? 'Paste direct radio/audio URL (.mp3, .aac, Icecast)...'
+        : 'Paste YouTube URL...';
+    }
+
+    // Filter pill row: YouTube (N) + Radio (8) + custom stream playlists
     const plTabsEl = $('stream-playlist-tabs');
     if (plTabsEl) {
       const pills = [
-        `<button type="button" class="playlist-tab-btn ${state.activeStreamPlaylistId === 'all' ? 'active' : ''}" data-select-stream-pl="all">All (${allStreams.length})</button>`,
+        `<button type="button" class="playlist-tab-btn ${state.activeStreamPlaylistId === 'youtube' ? 'active' : ''}" data-select-stream-pl="youtube">YouTube (${youtubeStreams.length})</button>`,
         `<button type="button" class="playlist-tab-btn ${state.activeStreamPlaylistId === 'radio' ? 'active' : ''}" data-select-stream-pl="radio">Radio (${radioStreams.length})</button>`,
         ...pls.map((pl) =>
           `<button type="button" class="playlist-tab-btn ${state.activeStreamPlaylistId === pl.id ? 'active' : ''}" data-select-stream-pl="${escapeHtml(pl.id)}">${escapeHtml(pl.name)} (${(pl.items || []).length})</button>`
@@ -3747,16 +3755,18 @@
     let isPlaylistView = false;
     let scopeKey = 'stream';
 
-    if (state.activeStreamPlaylistId === 'all') {
+    if (state.activeStreamPlaylistId === 'youtube') {
+      scopeKey = 'stream';
       if (plManage) plManage.classList.add('hidden');
-      if (streamTools) streamTools.innerHTML = renderScopeToolsHtml('stream', false);
+      if (streamTools) streamTools.innerHTML = renderScopeToolsHtml(scopeKey, false);
       if (streamPlTools) streamPlTools.innerHTML = '';
-      shownStreams = sortStreamsForScope(allStreams, 'stream');
+      shownStreams = sortStreamsForScope(youtubeStreams, scopeKey);
     } else if (state.activeStreamPlaylistId === 'radio') {
+      scopeKey = 'stream-radio';
       if (plManage) plManage.classList.add('hidden');
-      if (streamTools) streamTools.innerHTML = renderScopeToolsHtml('stream', false);
+      if (streamTools) streamTools.innerHTML = renderScopeToolsHtml(scopeKey, false);
       if (streamPlTools) streamPlTools.innerHTML = '';
-      shownStreams = sortStreamsForScope(radioStreams, 'stream');
+      shownStreams = sortStreamsForScope(radioStreams, scopeKey);
     } else {
       const curPl = pls.find((x) => x.id === state.activeStreamPlaylistId);
       isPlaylistView = Boolean(curPl);
@@ -3794,9 +3804,12 @@
     if (listEl) {
       listEl.dataset.scopeKey = scopeKey;
       if (shownStreams.length === 0) {
+        const emptyMsg = state.activeStreamPlaylistId === 'radio'
+          ? 'No radio stations listed. Paste a direct radio/audio URL above or tap <strong>Restore defaults</strong>.'
+          : 'No YouTube streams listed. Paste a YouTube URL above or tap <strong>Restore defaults</strong>.';
         listEl.innerHTML = isPlaylistView
           ? `<div class="empty-state" style="padding:28px 10px">No streams in this playlist yet.<br/>Play a stream and tap <strong>+ Current</strong>.</div>`
-          : `<div class="empty-state" style="padding:28px 10px">No streams listed. Paste a YouTube or radio URL above or tap <strong>Restore defaults</strong>.</div>`;
+          : `<div class="empty-state" style="padding:28px 10px">${emptyMsg}</div>`;
       } else {
         listEl.innerHTML = shownStreams.map((item, idx) => {
           const isDirect = Boolean(item.isDirectStream);
@@ -4746,6 +4759,26 @@
     if (signOutBtn) signOutBtn.classList.toggle('hidden', !signedIn);
   }
 
+  let ytSignInReturnFocus = null;
+  function openYtSignInSuccessModal() {
+    const modal = $('yt-signin-success-modal');
+    if (!modal) return;
+    ytSignInReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    modal.classList.remove('hidden');
+    const doneBtn = $('yt-signin-success-done');
+    if (doneBtn) requestAnimationFrame(() => doneBtn.focus());
+  }
+
+  function closeYtSignInSuccessModal() {
+    const modal = $('yt-signin-success-modal');
+    if (!modal || modal.classList.contains('hidden')) return;
+    modal.classList.add('hidden');
+    if (ytSignInReturnFocus && typeof ytSignInReturnFocus.focus === 'function' && ytSignInReturnFocus.isConnected) {
+      ytSignInReturnFocus.focus();
+    }
+    ytSignInReturnFocus = null;
+  }
+
   function openSettingsPage(pageId) {
     const valid = pageId && Object.prototype.hasOwnProperty.call(SETTINGS_PAGE_TITLES, pageId);
     state.activeSettingsPage = valid ? pageId : null;
@@ -5478,10 +5511,21 @@
     $('modal-audio').addEventListener('click', (e) => {
       if (e.target === $('modal-audio')) closeAudioModal();
     });
+    const ytSuccessModal = $('yt-signin-success-modal');
+    if (ytSuccessModal) {
+      ytSuccessModal.addEventListener('click', (e) => {
+        if (e.target === ytSuccessModal) closeYtSignInSuccessModal();
+      });
+    }
+    const ytSuccessDoneBtn = $('yt-signin-success-done');
+    if (ytSuccessDoneBtn) {
+      ytSuccessDoneBtn.addEventListener('click', closeYtSignInSuccessModal);
+    }
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (state.isDraggingReorder) return;
         if (isRowMenuOpen()) closeRowMenu();
+        else if (ytSuccessModal && !ytSuccessModal.classList.contains('hidden')) closeYtSignInSuccessModal();
         else if (isQueueModalOpen()) closeQueueModal();
         else if (!$('modal-track-rename').classList.contains('hidden')) $('modal-track-rename').classList.add('hidden');
         else if (!$('modal-chapters').classList.contains('hidden')) $('modal-chapters').classList.add('hidden');
@@ -5951,6 +5995,7 @@
           await refreshYouTubeAuthUi();
           if (res && res.signedIn) {
             state.streamError = '';
+            openYtSignInSuccessModal();
             const rawUrl = ($('audio-stream-url') && $('audio-stream-url').value) || (state.activeStream && state.activeStream.url) || '';
             const parsed = FocusAudio.parseStreamUrl(rawUrl);
             const target = state.activeStream && state.activeStream.url
@@ -6130,12 +6175,12 @@
           const sid = remBtn.dataset.removeStreamId;
           const kind = remBtn.dataset.removeStreamKind;
           const vid = remBtn.dataset.removeStreamVid;
-          if (state.activeStreamPlaylistId !== 'all') {
+          if (state.activeStreamPlaylistId !== 'youtube' && state.activeStreamPlaylistId !== 'radio') {
             const pl = getActiveStreamPlaylist();
             if (pl) {
               pl.items = (pl.items || []).filter((it) => it.id !== sid);
             }
-          } else if (kind === 'preset') {
+          } else if (kind === 'preset' || kind === 'radio') {
             const list = state.settings.dismissedStreamPresets || [];
             if (!list.includes(sid)) list.push(sid);
             state.settings.dismissedStreamPresets = list;
@@ -6154,7 +6199,7 @@
         const playBtn = e.target.closest('[data-play-stream-key]');
         if (!playBtn || !window.FocusAudio) return;
         const key = playBtn.dataset.playStreamKey;
-        const list = (state.activeStreamPlaylistId === 'all' || state.activeStreamPlaylistId === 'radio')
+        const list = (state.activeStreamPlaylistId === 'youtube' || state.activeStreamPlaylistId === 'radio')
           ? getUnifiedStreams()
           : ((getActiveStreamPlaylist()?.items) || []);
         const found = list.find((it) => it.id === key);
@@ -6185,7 +6230,7 @@
     $('stream-pl-delete').addEventListener('click', async () => {
       const id = state.activeStreamPlaylistId;
       state.settings.streamPlaylists = (state.settings.streamPlaylists || []).filter((x) => x.id !== id);
-      state.activeStreamPlaylistId = 'all';
+      state.activeStreamPlaylistId = 'youtube';
       await FocusDB.saveSettings(state.settings);
       renderMusicView();
     });
@@ -6455,7 +6500,7 @@
           const allowArtist = reorderBtn.dataset.allowArtist === '1';
           const listEl = scopeKey === 'local' || scopeKey.startsWith('local-playlist:')
             ? $('local-track-list')
-            : (scopeKey === 'stream' || scopeKey.startsWith('stream-playlist:')
+            : (scopeKey === 'stream' || scopeKey === 'stream-radio' || scopeKey.startsWith('stream-playlist:')
               ? $('audio-stream-list')
               : $('audio-track-list'));
           const visIds = listEl
@@ -6722,8 +6767,11 @@
         ytSignInBtn.disabled = true;
         ytSignInBtn.textContent = 'Signing in...';
         try {
-          await plugin.loginYouTube();
+          const res = await plugin.loginYouTube();
           await refreshYouTubeAuthUi();
+          if (res && res.signedIn) {
+            openYtSignInSuccessModal();
+          }
         } catch (_) {
           // Keep current state intact
         } finally {

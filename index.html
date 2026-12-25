@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=27" />
+  <link rel="stylesheet" href="./styles.css?v=28" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -342,7 +342,7 @@
           <div class="audio-stream-input-row">
             <div class="music-search-box stream-url-box">
               <span class="music-input-icon" id="stream-url-icon" aria-hidden="true"></span>
-              <input type="url" class="music-search-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube or radio URL..." autocomplete="off" spellcheck="false" />
+              <input type="url" class="music-search-input audio-stream-input" id="audio-stream-url" placeholder="Paste YouTube URL..." autocomplete="off" spellcheck="false" />
             </div>
             <button type="button" class="obs-btn stream-load-btn" id="audio-stream-load">Load</button>
           </div>
@@ -354,7 +354,7 @@
             </div>
           </div>
 
-          <!-- Single-row playlist filter pills (All (N) + Radio (8) + custom playlists + right-aligned + Playlist) -->
+          <!-- Single-row playlist filter pills (YouTube (N) + Radio (8) + custom playlists + right-aligned + Playlist) -->
           <div class="stream-filter-row">
             <div class="playlist-tabs-bar music-pill-bar" id="stream-playlist-tabs"></div>
             <button type="button" class="obs-btn obs-btn-xs stream-pl-add-btn" id="stream-pl-add-btn">+ Playlist</button>
@@ -1111,6 +1111,20 @@
     </div>
   </div>
 
+  <!-- MODAL: YOUTUBE SIGN-IN CONFIRMATION -->
+  <div class="modal-backdrop yt-signin-success-backdrop hidden" id="yt-signin-success-modal" role="dialog" aria-modal="true" aria-labelledby="yt-signin-success-title">
+    <div class="yt-signin-success-card">
+      <div class="yt-signin-success-badge" aria-hidden="true">
+        <svg class="yt-signin-success-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 12.5l4.5 4.5L19 7.5"></path>
+        </svg>
+      </div>
+      <h2 class="yt-signin-success-title" id="yt-signin-success-title">Signed in to YouTube</h2>
+      <p class="yt-signin-success-sub">Session saved on-device · Bot checks bypassed</p>
+      <button type="button" class="yt-signin-success-done" id="yt-signin-success-done">Done</button>
+    </div>
+  </div>
+
   <!-- PERSISTENT YOUTUBE PLAYER HOST: Never reparented, never destroyed, never display:none -->
   <div id="yt-persistent-host" class="yt-persistent-host" aria-hidden="true">
     <div id="yt-player-mount"></div>
@@ -1132,6 +1146,6 @@
   <script src="./stats-day.js?v=26"></script>
   <script src="./stats-macro.js?v=26"></script>
   <script src="./stats-extra.js?v=26"></script>
-  <script src="./app.js?v=27"></script>
+  <script src="./app.js?v=28"></script>
 </body>
 </html>
